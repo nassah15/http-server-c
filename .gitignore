@@ -1,0 +1,7 @@
+/h
+# Standard compiled formats just in case
+*.exe
+*.out
+*.o
+
+
