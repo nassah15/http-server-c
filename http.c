@@ -36,6 +36,24 @@ int main()
     return 1;
     }
 
+    if (listen(my_socket, SOMAXCONN) < 0) {
+        perror("Listen failed");
+        return 1;
+    }
+
+    struct sockaddr_in client_addr;
+    socklen_t addr_len = sizeof(client_addr);
+    int client_fd = accept(my_socket, (struct sockaddr *)&client_addr, &addr_len);
+
+    if (client_fd < 0) {
+        perror("accept failed");
+        return 1;
+    }
+
+    else {
+        printf("%d\n", client_fd);
+        printf("Client IP: %s\n", inet_ntoa(client_addr.sin_addr));
+    }
 
     return 0;
 }
