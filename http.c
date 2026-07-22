@@ -4,6 +4,7 @@
 #include <string.h>  
 #include <netinet/in.h>
 #include <arpa/inet.h> 
+#include <unistd.h>
 
 
 
@@ -16,9 +17,6 @@ int main()
     if (my_socket < 0) {
         perror("Socket creation failed");
         return 1;
-    }
-    else {
-        printf("%d\n", my_socket);
     }
 
     // Declare ipv4 structure
@@ -46,14 +44,37 @@ int main()
     int client_fd = accept(my_socket, (struct sockaddr *)&client_addr, &addr_len);
 
     if (client_fd < 0) {
-        perror("accept failed");
+        perror("Accept failed");
         return 1;
     }
 
     else {
-        printf("%d\n", client_fd);
         printf("Client IP: %s\n", inet_ntoa(client_addr.sin_addr));
     }
 
+    char buffer[4096];
+    ssize_t bytes_read = read(client_fd, buffer, sizeof(buffer) - 1);
+    buffer[bytes_read] = '\0';
+    printf("Received %zd bytes:\n%s\n", bytes_read, buffer);
+
+    const char *body = "Hello, world!\n";
+    size_t body_len = strlen(body);
+
+    char response[512];
+    snprintf(response, sizeof(response),
+    "HTTP/1.1 200 OK\r\n"
+    "Content-Type: text/plain\r\n"
+    "Content-Length: %zd\r\n"
+    "Connection: close\r\n"
+    "\r\n"
+    "%s",
+    body_len, body);
+
+    write(client_fd, response, strlen(response)); 
+
+    close(client_fd);
+    close(my_socket);
+
     return 0;
+
 }
