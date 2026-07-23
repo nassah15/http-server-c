@@ -66,22 +66,50 @@ int main()
         buffer[bytes_read] = '\0';
         printf("Received %zd bytes:\n%s\n", bytes_read, buffer);
 
-        const char *body = "Hello, world!\n";
-        size_t body_len = strlen(body);
+        char method[16];
+        char path[256];
+        char version[16];
 
+        // width limit ensures sscanf never writes more than intended
+        sscanf(buffer, "%15s %255s %15s", method, path, version);
+
+        const char *status_line;
+        const char *body;
+
+        if (strcmp(method, "GET") != 0) {
+            status_line = "HTTP/1.1 405 Method Not Allowed";
+            body = "405 Method Not Allowed\n";
+        }
+        
+        else if (strcmp(version, "HTTP/1.1") != 0) {
+            status_line = "HTTP/1.1 505 HTTP Version Not Supported";
+            body = "505 HTTP Version Not Supported\n";
+        }
+        
+        else if (strcmp(path, "/") == 0) {
+            status_line = "HTTP/1.1 200 OK";
+            body = "Hello, world!\n";
+        }
+        
+        else {
+            status_line = "HTTP/1.1 404 Not Found";
+            body = "404 Page Not Found\n";
+        }
+
+        size_t body_len = strlen(body);
         char response[512];
         snprintf(response, sizeof(response),
-        "HTTP/1.1 200 OK\r\n"
+        "%s\r\n"
         "Content-Type: text/plain\r\n"
         "Content-Length: %zu\r\n"
         "Connection: close\r\n"
         "\r\n"
         "%s",
-        body_len, body);
+        status_line, body_len, body);
 
-        write(client_fd, response, strlen(response)); 
-
+        write(client_fd, response, strlen(response));
         close(client_fd);
+
     }
         close(my_socket);
 
