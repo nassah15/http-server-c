@@ -14,6 +14,7 @@ typedef struct {
 
 int setup_server_socket(int port);
 void route_request(const char *method, const char *path, const char *version, const char **statusline_ptr, const char **body_ptr);
+const char *get_header(const HttpHeader *headers, int header_count, const char *name);
 
 int main()
 {   
@@ -147,6 +148,11 @@ int main()
             line = next_line + 2;
         }
 
+        const char *host = get_header(request_headers, header_count, "Host");
+        if (host != NULL) {
+            printf("Host: %s\n", host);
+        }
+
         // eg  "HTTP/1.1 200 OK" later
         const char *status_line = NULL;
         // eg "Hello, world!\n" later
@@ -245,4 +251,17 @@ void route_request(const char *method, const char *path, const char *version, co
         *status_line_ptr = "HTTP/1.1 404 Not Found";
         *body_ptr = "404 Page Not Found\n";
     }
+}
+
+// search headers struct and return its value
+// eg Host value "localhost:8080"
+const char *get_header(const HttpHeader *headers, int header_count, const char *name)
+{
+    for (int i = 0; i < header_count; i++) {
+        if (strcasecmp(headers[i].name, name) == 0) {
+            return headers[i].value;
+        }
+    }
+
+    return NULL;
 }
