@@ -30,10 +30,16 @@ int main()
 
         else {
            printf("Client IP: %s\n", inet_ntoa(client_addr.sin_addr));
+           printf("Client Port: %hu\n", ntohs(client_addr.sin_port));
         }
 
-
+        // where to read request to
         char buffer[4096];
+        
+        // request is in client_fd's recieve buffer
+        /* eg GET / HTTP/1.1
+              Host: localhost:8080
+        */
         ssize_t bytes_read = read(client_fd, buffer, sizeof(buffer) - 1);
         if (bytes_read <= 0) {
             close(client_fd);
@@ -41,26 +47,96 @@ int main()
         }
         
         buffer[bytes_read] = '\0';
-        printf("Received %zd bytes:\n%s\n", bytes_read, buffer);
+        printf("Received %zd bytes:\n", bytes_read);
 
+        // end of request line eg GET / HTTP/1.1\r\n
+        char *line_end = strstr(buffer, "\r\n");
+
+        if (line_end == NULL) {
+            close(client_fd);
+            continue;
+        }
+
+        // Terminate the request line
+        *line_end = '\0';
+
+        printf("Request: %s\n", buffer);
+
+        // Extract method, path and version
         char method[16];
         char path[256];
         char version[16];
-        sscanf(buffer, "%15s %255s %15s", method, path, version);
 
+        if (sscanf(buffer, "%15s %255s %15s", method, path, version) != 3) {
+            close(client_fd);
+            continue;
+        }
+
+        /* Host: localhost\r\nUser-Agent: curl\r\n\r\n
+           ^             
+        */
+        // Move to the beginning of the headers
+        char *headers = line_end + 2;
+
+        // Find the end of the headers
+        char *headers_end = strstr(headers, "\r\n\r\n");
+
+        if (headers_end == NULL) {
+            close(client_fd);
+            continue;
+        }
+
+        // Parse each header line
+        char *line = headers;
+
+        while (line < headers_end) {
+            char *next_line = strstr(line, "\r\n");
+
+            if (next_line == NULL || next_line > headers_end) {
+                break;
+        }
+
+            *next_line = '\0';
+
+            // Find the colon separating header name and value
+            char *colon = strchr(line, ':');
+
+            if (colon == NULL) {
+                close(client_fd);
+                continue;
+            }
+
+            *colon = '\0';
+
+            char *name = line;
+            char *value = colon + 1;
+
+            // Skip whitespace before the value
+            while (*value == ' ' || *value == '\t') {
+                value++;
+            }
+
+            printf("Header name: %s\n", name);
+            printf("Header value: %s\n", value);
+
+            line = next_line + 2;
+        }
+
+        // eg  "HTTP/1.1 200 OK" later
         const char *status_line = NULL;
+        // eg "Hello, world!\n" later
         const char *body = NULL;
         route_request(method, path, version, &status_line, &body);
 
         size_t body_len = strlen(body);
         char response[512];
         snprintf(response, sizeof(response),
-                 "%s\r\n"
-                 "Content-Type: text/plain\r\n"
-                 "Content-Length: %zu\r\n"
-                 "Connection: close\r\n"
+                 "%s\r\n"                             // HTTP/1.1 200 OK
+                 "Content-Type: text/plain\r\n"       // Content-Type: text/plain
+                 "Content-Length: %zu\r\n"            // Content-Length: 14
+                 "Connection: close\r\n"              // Connection: close
                  "\r\n"
-                 "%s",
+                 "%s",                                // Hello, world!
                  status_line, body_len, body);
         
         write(client_fd, response, strlen(response));
@@ -74,7 +150,11 @@ int main()
 
 int setup_server_socket(int port){
 
-    int my_socket = socket(AF_INET, SOCK_STREAM, 0); // ipv4 address, tcp
+    // creating endpoint
+    // socket will use ipv4 with af_inet
+    // use tcp with sock_stream
+    // 0 means choose default protocol
+    int my_socket = socket(AF_INET, SOCK_STREAM, 0); 
 
     if (my_socket < 0) {
         perror("Socket creation failed");
@@ -88,10 +168,12 @@ int setup_server_socket(int port){
     memset(&my_addr, 0, sizeof(my_addr));
 
     my_addr.sin_family = AF_INET; // Ipv4 address family
+    // eg 0x1F90 8080 - most significant byte first
     my_addr.sin_port = htons(port); // Port (converted to network byte order)
     my_addr.sin_addr.s_addr = INADDR_ANY; // Listen on all available network interfaces
 
-    // Allow binding to a port that is currently in the TIME_WAIT state
+    // configuration for socket
+    // Allow binding to a port that is currently in the TIME_WAIT state with SO_REUSEADDR
     int opt = 1;
     if (setsockopt(my_socket, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt)) < 0) {
         perror("setsockopt failed");
@@ -99,12 +181,15 @@ int setup_server_socket(int port){
         return -1;
     }
 
+    // cast sockaddr_in to generic const struct sockaddr * as bind expects it
+    // assign socket ip and port
     if (bind(my_socket, (struct sockaddr *)&my_addr, sizeof(my_addr)) < 0) {
         perror("Bind failed");
         close(my_socket);
         return -1;
     }
 
+    // SOMAXCONN gives queue largest allowable capacity
     if (listen(my_socket, SOMAXCONN) < 0) {
         perror("Listen failed");
         close(my_socket);
