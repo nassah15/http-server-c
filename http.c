@@ -5,6 +5,12 @@
 #include <netinet/in.h>
 #include <arpa/inet.h> 
 #include <unistd.h>
+#define MAX_HEADERS 32
+
+typedef struct {
+    char name[128];
+    char value[512];
+} HttpHeader;
 
 int setup_server_socket(int port);
 void route_request(const char *method, const char *path, const char *version, const char **statusline_ptr, const char **body_ptr);
@@ -89,6 +95,9 @@ int main()
         // Parse each header line
         char *line = headers;
 
+        HttpHeader request_headers[MAX_HEADERS];
+        int header_count = 0;
+
         while (line < headers_end) {
             char *next_line = strstr(line, "\r\n");
 
@@ -101,9 +110,10 @@ int main()
             // Find the colon separating header name and value
             char *colon = strchr(line, ':');
 
-            if (colon == NULL) {
+            if (colon == NULL || colon == line) {
+                printf("Malformed HTTP header\n");
                 close(client_fd);
-                continue;
+                break;
             }
 
             *colon = '\0';
@@ -116,9 +126,24 @@ int main()
                 value++;
             }
 
-            printf("Header name: %s\n", name);
-            printf("Header value: %s\n", value);
+            if (header_count >= MAX_HEADERS) {
+                printf("Too many HTTP headers\n");
+                close(client_fd);
+                break;
+            }
 
+            // put headers inside struct
+            // eg request_headers[0].name = Host
+            snprintf(request_headers[header_count].name,
+            sizeof(request_headers[header_count].name), "%s", name);
+
+            snprintf(request_headers[header_count].value,
+            sizeof(request_headers[header_count].value), "%s", value);
+
+            printf("Header: %s\n", request_headers[header_count].name);
+            printf("Value: %s\n", request_headers[header_count].value);
+
+            header_count++;
             line = next_line + 2;
         }
 
