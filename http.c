@@ -5,12 +5,26 @@
 #include <netinet/in.h>
 #include <arpa/inet.h> 
 #include <unistd.h>
+#include <stdlib.h>
 #define MAX_HEADERS 32
 
 typedef struct {
     char name[128];
     char value[512];
 } HttpHeader;
+
+typedef struct {
+    char method[16];
+    char path[256];
+    char version[16];
+
+    HttpHeader headers[MAX_HEADERS];
+    int header_count;
+
+    int content_length;
+    char *body;
+
+} HttpRequest;
 
 int setup_server_socket(int port);
 void route_request(const char *method, const char *path, const char *version, const char **statusline_ptr, const char **body_ptr);
@@ -48,6 +62,7 @@ int main()
               Host: localhost:8080
         */
         ssize_t bytes_read = read(client_fd, buffer, sizeof(buffer) - 1);
+        // this is how i know how many were read
         if (bytes_read <= 0) {
             close(client_fd);
             continue;
@@ -69,12 +84,11 @@ int main()
 
         printf("Request: %s\n", buffer);
 
-        // Extract method, path and version
-        char method[16];
-        char path[256];
-        char version[16];
+        // http request struct
+        HttpRequest request = {0};
 
-        if (sscanf(buffer, "%15s %255s %15s", method, path, version) != 3) {
+        // Extract method, path and version
+        if (sscanf(buffer, "%15s %255s %15s", request.method, request.path, request.version) != 3) {
             close(client_fd);
             continue;
         }
@@ -96,8 +110,7 @@ int main()
         // Parse each header line
         char *line = headers;
 
-        HttpHeader request_headers[MAX_HEADERS];
-        int header_count = 0;
+        request.header_count = 0;
 
         while (line < headers_end) {
             char *next_line = strstr(line, "\r\n");
@@ -127,37 +140,89 @@ int main()
                 value++;
             }
 
-            if (header_count >= MAX_HEADERS) {
+            if (request.header_count >= MAX_HEADERS) {
                 printf("Too many HTTP headers\n");
                 close(client_fd);
                 break;
             }
 
             // put headers inside struct
-            // eg request_headers[0].name = Host
-            snprintf(request_headers[header_count].name,
-            sizeof(request_headers[header_count].name), "%s", name);
+            // eg request.headers[0].name = Host
+            snprintf(request.headers[request.header_count].name,
+            sizeof(request.headers[request.header_count].name), "%s", name);
 
-            snprintf(request_headers[header_count].value,
-            sizeof(request_headers[header_count].value), "%s", value);
+            snprintf(request.headers[request.header_count].value,
+            sizeof(request.headers[request.header_count].value), "%s", value);
 
-            printf("Header: %s\n", request_headers[header_count].name);
-            printf("Value: %s\n", request_headers[header_count].value);
+            printf("Header: %s\n", request.headers[request.header_count].name);
+            printf("Value: %s\n", request.headers[request.header_count].value);
 
-            header_count++;
+            request.header_count++;
             line = next_line + 2;
         }
 
-        const char *host = get_header(request_headers, header_count, "Host");
-        if (host != NULL) {
-            printf("Host: %s\n", host);
+        const char *content_length = get_header(
+            request.headers,
+            request.header_count,
+            "Content-Length"
+        );
+
+        // converted to integer
+        if (content_length != NULL) {
+            request.content_length = atoi(content_length);
         }
+
+        request.body = malloc(request.content_length + 1);
+        // Point right past "\r\n\r\n"
+        char *body_start = headers_end + 4;
+
+        // Calculate how many body bytes were already captured in first read()
+        int total_received = (buffer + bytes_read) - body_start;
+
+        if (total_received < 0) {
+            total_received = 0;
+        }
+        // if greater than body length, set to body length
+        if (total_received > request.content_length) {
+            total_received = request.content_length;
+        }
+
+        //  Copy initial body bytes into request_body
+        if (total_received > 0) {
+            memcpy(request.body, body_start, total_received);
+        }
+
+        if (request.body == NULL) {
+            close(client_fd);
+            continue;
+        }
+
+        while (total_received < request.content_length) {
+            int bytes = recv(
+            client_fd,
+            request.body + total_received,
+            request.content_length - total_received,
+            0
+        );
+
+            if (bytes <= 0) {
+                break;
+            }
+
+            total_received += bytes;
+        }
+
+        // terminate body
+        request.body[total_received] = '\0';
+        printf("Request body: %s\n", request.body);
+
+        free(request.body);
 
         // eg  "HTTP/1.1 200 OK" later
         const char *status_line = NULL;
         // eg "Hello, world!\n" later
         const char *body = NULL;
-        route_request(method, path, version, &status_line, &body);
+        route_request(request.method, request.path, request.version, &status_line, &body);
 
         size_t body_len = strlen(body);
         char response[512];
