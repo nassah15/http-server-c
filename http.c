@@ -28,17 +28,30 @@ typedef struct {
 
 typedef struct {
     char *status_line;
+    HttpHeader headers[MAX_HEADERS];
+    int header_count;
     char *body;
 } HttpResponse;
 
 int setup_server_socket(int port);
 void route_request(const char *method, const char *path, const char *version, const char **statusline_ptr, const char **body_ptr);
 const char *get_header(const HttpHeader *headers, int header_count, const char *name);
+
 void set_status(
     HttpResponse *response,
     int status_code
 );
 
+void add_response_header(HttpResponse *response,
+                         const char *name,
+                         const char *value);
+                         
+int build_response(HttpResponse *response,
+                   char *buffer,
+                   size_t buffer_size);
+
+void send_response(int client_fd, HttpResponse *response);
+                    
 int main()
 {   
     int my_socket = setup_server_socket(8080);
@@ -170,15 +183,15 @@ int main()
             line = next_line + 2;
         }
 
-        const char *content_length = get_header(
+        const char *request_content_length = get_header(
             request.headers,
             request.header_count,
             "Content-Length"
         );
 
         // converted to integer
-        if (content_length != NULL) {
-            request.content_length = atoi(content_length);
+        if (request_content_length != NULL) {
+            request.content_length = atoi(request_content_length);
         }
 
         request.body = malloc(request.content_length + 1);
@@ -232,12 +245,29 @@ int main()
 
         set_status(&response, 200);
         printf("Status line: %s\n", response.status_line);
+        
+
+        response.body = strdup("Hello World!\n");
+
+        // response.headers.name[0] = Content-Type
+        // response.headers.value[0] = text/plain
+        add_response_header(&response, "Content-Type", "text/plain");
+
+        char response_content_length[32];
+
+        snprintf(response_content_length, sizeof(response_content_length),
+         "%zu", strlen(response.body));
+
+        // response.headers.name[1] = Content-Length
+        // response.headers.value[1] = 12
+        add_response_header(&response, "Content-Length", response_content_length);
+
+        send_response(client_fd, &response);
 
         free(response.status_line);
+        free(response.body);
     }
     
-    // how about a response structure?
-    // i currently do 
     close(my_socket);
     return 0;
 
@@ -351,4 +381,89 @@ void set_status(HttpResponse *response, int status_code) {
     // copy into response.status_line
     // eg HTTP/1.1 200 OK
     response->status_line = strdup(status_line);
+}
+
+// eg print into HttpResponse.headers.name[0] = Content-Type
+// HttpResponse.headers.value[0] = text/plain
+void add_response_header(HttpResponse *response,
+                         const char *name,
+                         const char *value) {
+
+    int index = response->header_count;
+
+    snprintf(response->headers[index].name,
+             sizeof(response->headers[index].name),
+             "%s", name);
+
+    snprintf(response->headers[index].value,
+             sizeof(response->headers[index].value),
+             "%s", value);
+
+    response->header_count++;
+}
+
+/*
+1. Adds the status line.
+2. Loops through the response headers.
+3. Adds an empty line to separate headers from the body.
+4. Adds the body.
+*/
+int build_response(HttpResponse *response,
+                   char *buffer,
+                   size_t buffer_size) {
+
+    // eg HTTP/1.1 200 OK\r\n into buffer and gives offset of how many bytes
+    int offset = snprintf(
+        buffer,
+        buffer_size,
+        "%s\r\n",
+        response->status_line
+    );
+
+    for (int i = 0; i < response->header_count; i++) {
+
+        // eg Content-Type: text/plain\r\n into buffer
+        // full is HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\0
+        // offset moves the null so we dont overwrite
+        offset += snprintf(
+            buffer + offset,
+            buffer_size - offset,
+            "%s: %s\r\n",
+            response->headers[i].name,
+            response->headers[i].value
+        );
+    }
+
+    // eg \r\nHello, World! into buffer from body
+    // whole after HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\nHello, World!\0
+    offset += snprintf(
+        buffer + offset,
+        buffer_size - offset,
+        "\r\n%s",
+        response->body
+    );
+
+    // offset has exact bytes to send
+    return offset;
+
+    /*  
+        How client reads it
+        HTTP/1.1 200 OK
+        Content-Type: text/plain
+
+        Hello, World!
+    */
+}
+
+void send_response(int client_fd, HttpResponse *response) {
+
+    char buffer[4096];
+
+    int response_length = build_response(
+        response,
+        buffer,
+        sizeof(buffer)
+    );
+
+    write(client_fd, buffer, response_length);
 }
