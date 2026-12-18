@@ -51,6 +51,13 @@ int build_response(HttpResponse *response,
                    size_t buffer_size);
 
 void send_response(int client_fd, HttpResponse *response);
+
+void dispatch_request(HttpRequest *request, HttpResponse *response);
+
+void handle_get(HttpRequest *request, HttpResponse *response);
+void handle_post(HttpRequest *request, HttpResponse *response);
+void handle_head(HttpRequest *request, HttpResponse *response);
+void handle_unsupported(HttpRequest *request, HttpResponse *response);
                     
 int main()
 {   
@@ -243,11 +250,8 @@ int main()
         // response struct
         HttpResponse response = {0};
 
-        set_status(&response, 200);
+        dispatch_request(&request, &response);
         printf("Status line: %s\n", response.status_line);
-        
-
-        response.body = strdup("Hello World!\n");
 
         // response.headers.name[0] = Content-Type
         // response.headers.value[0] = text/plain
@@ -362,6 +366,10 @@ void set_status(HttpResponse *response, int status_code) {
         case 500:
             status_message = "Internal Server Error";
             break;
+        
+        case 405:
+            status_message = "Method Not Allowed";
+            break;
 
         default:
             status_message = "Unknown Status";
@@ -466,4 +474,46 @@ void send_response(int client_fd, HttpResponse *response) {
     );
 
     write(client_fd, buffer, response_length);
+}
+
+void dispatch_request(HttpRequest *request, HttpResponse *response)
+{
+    if (strcmp(request->method, "GET") == 0) {
+        handle_get(request, response);
+    }
+    else if (strcmp(request->method, "POST") == 0) {
+        handle_post(request, response);
+    }
+    else if (strcmp(request->method, "HEAD") == 0) {
+        handle_head(request, response);
+    }
+    else {
+        handle_unsupported(request, response);
+    }
+}
+
+void handle_get(HttpRequest *request, HttpResponse *response)
+{
+    set_status(response, 200);
+    response->body = strdup("GET request received\n");
+}
+
+void handle_post(HttpRequest *request, HttpResponse *response)
+{
+    set_status(response, 200);
+    response->body = strdup("POST request received\n");
+}
+
+void handle_head(HttpRequest *request, HttpResponse *response)
+{
+    set_status(response, 200);
+    response->body = strdup("HEAD request received\n");
+}
+
+void handle_unsupported(HttpRequest *request, HttpResponse *response)
+{
+    set_status(response, 405);
+    response->body = strdup("Method Not Allowed\n");
+
+    add_response_header(response, "Allow", "GET, POST, HEAD");
 }
