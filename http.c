@@ -52,13 +52,12 @@ int build_response(HttpResponse *response,
                    size_t buffer_size);
 
 void send_response(int client_fd, HttpResponse *response);
-
 void dispatch_request(HttpRequest *request, HttpResponse *response);
-
 void handle_get(HttpRequest *request, HttpResponse *response);
 void handle_post(HttpRequest *request, HttpResponse *response);
 void handle_head(HttpRequest *request, HttpResponse *response);
 void handle_unsupported(HttpRequest *request, HttpResponse *response);
+void set_response_body(HttpResponse *response, int status_code, const char *body);
                     
 int main()
 {   
@@ -265,11 +264,16 @@ int main()
         // response.headers.value[1] = 12
         add_response_header(&response, "Content-Length", response_content_length);
 
+        // response.headers.name[2] = Connection
+        // response.headers.value[2] = close
+        add_response_header(&response, "Connection", "close");
+
         send_response(client_fd, &response);
 
         free(response.status_line);
         free(request.body);
         free(response.body);
+        close(client_fd);
     }
     
     close(my_socket);
@@ -492,11 +496,21 @@ void dispatch_request(HttpRequest *request, HttpResponse *response)
     }
 }
 
+void set_response_body(HttpResponse *response, int status_code, const char *body)
+{
+    set_status(response, status_code);
+    response->body = strdup(body);
+    response->body_length = response->body ? strlen(response->body) : 0;
+}
+
 void handle_get(HttpRequest *request, HttpResponse *response)
 {
-    set_status(response, 200);
-    response->body = strdup("Hello world!\n");
-    response->body_length = strlen(response->body);
+    if (strcmp(request->path, "/") == 0) {
+        set_response_body(response, 200, "Hello world!\n");
+    }
+    else {
+        set_response_body(response, 404, "Not Found\n");
+    }
 }
 
 void handle_post(HttpRequest *request, HttpResponse *response)
@@ -509,6 +523,10 @@ void handle_post(HttpRequest *request, HttpResponse *response)
 
     else {
         response->body = strdup("No data received\n");
+    }
+
+    if (response->body != NULL) {
+        response->body_length = strlen(response->body);
     }
 }
 
