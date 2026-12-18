@@ -31,6 +31,7 @@ typedef struct {
     HttpHeader headers[MAX_HEADERS];
     int header_count;
     char *body;
+    size_t body_length;
 } HttpResponse;
 
 int setup_server_socket(int port);
@@ -245,8 +246,6 @@ int main()
         request.body[total_received] = '\0';
         printf("Request body: %s\n", request.body);
 
-        free(request.body);
-
         // response struct
         HttpResponse response = {0};
 
@@ -260,7 +259,7 @@ int main()
         char response_content_length[32];
 
         snprintf(response_content_length, sizeof(response_content_length),
-         "%zu", strlen(response.body));
+         "%zu", response.body_length);
 
         // response.headers.name[1] = Content-Length
         // response.headers.value[1] = 12
@@ -269,6 +268,7 @@ int main()
         send_response(client_fd, &response);
 
         free(response.status_line);
+        free(request.body);
         free(response.body);
     }
     
@@ -448,7 +448,7 @@ int build_response(HttpResponse *response,
         buffer + offset,
         buffer_size - offset,
         "\r\n%s",
-        response->body
+        response->body ? response->body : ""
     );
 
     // offset has exact bytes to send
@@ -495,19 +495,28 @@ void dispatch_request(HttpRequest *request, HttpResponse *response)
 void handle_get(HttpRequest *request, HttpResponse *response)
 {
     set_status(response, 200);
-    response->body = strdup("GET request received\n");
+    response->body = strdup("Hello world!\n");
+    response->body_length = strlen(response->body);
 }
 
 void handle_post(HttpRequest *request, HttpResponse *response)
 {
     set_status(response, 200);
-    response->body = strdup("POST request received\n");
+    
+    if (request->body != NULL && request->content_length > 0) {
+        asprintf(&response->body, "%s\n", request->body);
+    }
+
+    else {
+        response->body = strdup("No data received\n");
+    }
 }
 
 void handle_head(HttpRequest *request, HttpResponse *response)
 {
-    set_status(response, 200);
-    response->body = strdup("HEAD request received\n");
+    handle_get(request, response);
+    free(response->body);
+    response->body = NULL;
 }
 
 void handle_unsupported(HttpRequest *request, HttpResponse *response)
