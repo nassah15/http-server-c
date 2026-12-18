@@ -26,9 +26,18 @@ typedef struct {
 
 } HttpRequest;
 
+typedef struct {
+    char *status_line;
+    char *body;
+} HttpResponse;
+
 int setup_server_socket(int port);
 void route_request(const char *method, const char *path, const char *version, const char **statusline_ptr, const char **body_ptr);
 const char *get_header(const HttpHeader *headers, int header_count, const char *name);
+void set_status(
+    HttpResponse *response,
+    int status_code
+);
 
 int main()
 {   
@@ -218,27 +227,17 @@ int main()
 
         free(request.body);
 
-        // eg  "HTTP/1.1 200 OK" later
-        const char *status_line = NULL;
-        // eg "Hello, world!\n" later
-        const char *body = NULL;
-        route_request(request.method, request.path, request.version, &status_line, &body);
+        // response struct
+        HttpResponse response = {0};
 
-        size_t body_len = strlen(body);
-        char response[512];
-        snprintf(response, sizeof(response),
-                 "%s\r\n"                             // HTTP/1.1 200 OK
-                 "Content-Type: text/plain\r\n"       // Content-Type: text/plain
-                 "Content-Length: %zu\r\n"            // Content-Length: 14
-                 "Connection: close\r\n"              // Connection: close
-                 "\r\n"
-                 "%s",                                // Hello, world!
-                 status_line, body_len, body);
-        
-        write(client_fd, response, strlen(response));
-        close(client_fd);
+        set_status(&response, 200);
+        printf("Status line: %s\n", response.status_line);
+
+        free(response.status_line);
     }
     
+    // how about a response structure?
+    // i currently do 
     close(my_socket);
     return 0;
 
@@ -295,29 +294,6 @@ int setup_server_socket(int port){
     return my_socket;
 }
 
-void route_request(const char *method, const char *path, const char *version, const char **status_line_ptr, const char **body_ptr){
-        
-    if (strcmp(method, "GET") != 0) {
-        *status_line_ptr = "HTTP/1.1 405 Method Not Allowed";
-        *body_ptr = "405 Method Not Allowed\n";
-    }
-        
-    else if (strcmp(version, "HTTP/1.1") != 0) {
-        *status_line_ptr = "HTTP/1.1 505 HTTP Version Not Supported";
-        *body_ptr = "505 HTTP Version Not Supported\n";
-    }
-        
-    else if (strcmp(path, "/") == 0) {
-        *status_line_ptr = "HTTP/1.1 200 OK";
-        *body_ptr = "Hello, world!\n";
-    }
-        
-    else {
-        *status_line_ptr = "HTTP/1.1 404 Not Found";
-        *body_ptr = "404 Page Not Found\n";
-    }
-}
-
 // search headers struct and return its value
 // eg Host value "localhost:8080"
 const char *get_header(const HttpHeader *headers, int header_count, const char *name)
@@ -329,4 +305,50 @@ const char *get_header(const HttpHeader *headers, int header_count, const char *
     }
 
     return NULL;
+}
+
+void set_status(HttpResponse *response, int status_code) {
+
+    const char *status_message;
+
+    switch (status_code) {
+
+        case 200:
+            status_message = "OK";
+            break;
+
+        case 201:
+            status_message = "Created";
+            break;
+
+        case 400:
+            status_message = "Bad Request";
+            break;
+
+        case 404:
+            status_message = "Not Found";
+            break;
+
+        case 500:
+            status_message = "Internal Server Error";
+            break;
+
+        default:
+            status_message = "Unknown Status";
+            break;
+    }
+
+    char status_line[128];
+
+    snprintf(
+        status_line,
+        sizeof(status_line),
+        "HTTP/1.1 %d %s",
+        status_code,
+        status_message
+    );
+
+    // copy into response.status_line
+    // eg HTTP/1.1 200 OK
+    response->status_line = strdup(status_line);
 }
