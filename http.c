@@ -526,6 +526,11 @@ void handle_get(HttpRequest *request, HttpResponse *response)
 
 void handle_post(HttpRequest *request, HttpResponse *response)
 {
+    if (strcmp(request->path, "/echo") != 0) {
+        set_response_body(response, 404, "Not Found\n");
+        return;
+    }
+
     set_status(response, 200);
     
     if (request->body != NULL && request->content_length > 0) {
