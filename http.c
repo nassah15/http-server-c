@@ -48,11 +48,8 @@ void add_response_header(HttpResponse *response,
                          const char *name,
                          const char *value);
                          
-int build_response(HttpResponse *response,
-                   char *buffer,
-                   size_t buffer_size);
-
-void send_response(int client_fd, HttpResponse *response);
+char *build_response(HttpResponse *response, size_t *out_total_length);
+int send_response(int client_fd, HttpResponse *response);
 void dispatch_request(HttpRequest *request, HttpResponse *response);
 void handle_get(HttpRequest *request, HttpResponse *response);
 void handle_post(HttpRequest *request, HttpResponse *response);
@@ -62,6 +59,7 @@ void set_response_body(HttpResponse *response, int status_code, const char *body
 char *read_file(const char *filepath, size_t *out_length);
 static void set_file_response(HttpResponse *response, int status_code, const char *filepath);
 const char *get_mime_type(const char *filepath);
+int send_all(int client_fd, const char *buf, size_t len);
                     
 int main()
 {   
@@ -433,64 +431,95 @@ void add_response_header(HttpResponse *response,
 3. Adds an empty line to separate headers from the body.
 4. Adds the body.
 */
-int build_response(HttpResponse *response,
-                   char *buffer,
-                   size_t buffer_size) {
+char *build_response(HttpResponse *response, size_t *out_total_length)
+{
 
-    // eg HTTP/1.1 200 OK\r\n into buffer and gives offset of how many bytes
-    int offset = snprintf(
-        buffer,
-        buffer_size,
-        "%s\r\n",
-        response->status_line
+    const char *status = response->status_line ? response->status_line : "HTTP/1.1 500 Internal Server Error";
+    const char *content_type = response->content_type ? response->content_type : "text/plain";
+    size_t body_len = (response->body != NULL) ? response->body_length : 0;
+
+    char headers[2048];
+    int header_len = snprintf(
+        headers,
+        sizeof(headers),
+        "%s\r\n"
+        "Content-Type: %s\r\n"
+        "Content-Length: %zu\r\n"
+        "Connection: close\r\n"
+        "\r\n",
+        status,
+        content_type,
+        body_len
     );
 
-    for (int i = 0; i < response->header_count; i++) {
+    /*
+        headers after snprintf
+        HTTP/1.1 200 OK\r\n
+        Content-Type: text/plain\r\n
+        Content-Length: 12\r\n
+        Connection: close\r\n
+    */
 
-        // eg Content-Type: text/plain\r\n into buffer
-        // full is HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\0
-        // offset moves the null so we dont overwrite
-        offset += snprintf(
-            buffer + offset,
-            buffer_size - offset,
-            "%s: %s\r\n",
-            response->headers[i].name,
-            response->headers[i].value
-        );
+    if (header_len < 0 || (size_t)header_len >= sizeof(headers)) {
+        return NULL;
     }
 
-    // eg \r\nHello, World! into buffer from body
-    // whole after HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\nHello, World!\0
-    offset += snprintf(
-        buffer + offset,
-        buffer_size - offset,
-        "\r\n%s",
-        response->body ? response->body : ""
-    );
+    size_t total_len = (size_t)header_len + body_len;
+    char *wire = malloc(total_len);
+    if (wire == NULL) {
+        return NULL;
+    }
 
-    // offset has exact bytes to send
-    return offset;
+    memcpy(wire, headers, (size_t)header_len);
+    if (body_len > 0 && response->body != NULL) {
+        memcpy(wire + header_len, response->body, body_len);
+    }
 
-    /*  
+    /*
+        After copying headers and body to wire
+
         How client reads it
         HTTP/1.1 200 OK
         Content-Type: text/plain
 
         Hello, World!
     */
+
+    if (out_total_length != NULL) {
+        *out_total_length = total_len;
+    }
+    return wire;
 }
 
-void send_response(int client_fd, HttpResponse *response) {
+int send_all(int client_fd, const char *buf, size_t len)
+{
+    size_t sent = 0;
+    while (sent < len) {
+        ssize_t n = send(client_fd, buf + sent, len - sent, 0);
+        if (n < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            return -1;
+        }
+        if (n == 0) {
+            return -1;
+        }
+        sent += (size_t)n;
+    }
+    return 0;
+}
 
-    char buffer[4096];
+int send_response(int client_fd, HttpResponse *response) {
+    size_t total_len = 0;
+    char *wire = build_response(response, &total_len);
+    if (wire == NULL) {
+        return -1;
+    }
 
-    int response_length = build_response(
-        response,
-        buffer,
-        sizeof(buffer)
-    );
-
-    write(client_fd, buffer, response_length);
+    int rc = send_all(client_fd, wire, total_len);
+    free(wire);
+    return rc;
 }
 
 void dispatch_request(HttpRequest *request, HttpResponse *response)
@@ -624,6 +653,12 @@ void handle_get(HttpRequest *request, HttpResponse *response)
     } 
     else if (strcmp(request->path, "/style.css") == 0) {
         set_file_response(response, 200, "public/style.css");
+    }
+    else if (strcmp(request->path, "/cows.png") == 0) {
+        set_file_response(response, 200, "public/cows.png");
+    } 
+    else if (strcmp(request->path, "/car.jpg") == 0) {
+        set_file_response(response, 200, "public/car.jpg");
     }
     else {
         set_file_response(response, 404, "public/404.html");
