@@ -248,6 +248,10 @@ int main()
         // response struct
         HttpResponse response = {0};
 
+
+        // eg Hello world into response.body
+        // build status_line eg HTTP/1.1 200 OK
+        // copy body length if there or zero
         dispatch_request(&request, &response);
         printf("Status line: %s\n", response.status_line);
 
@@ -508,7 +512,14 @@ void handle_get(HttpRequest *request, HttpResponse *response)
     if (strcmp(request->path, "/") == 0) {
         set_response_body(response, 200, "Hello world!\n");
     }
-    else {
+    
+    else if (strcmp(request->path, "/about") == 0) {
+        set_response_body(response, 200, "C HTTP server for learning.\n");
+    
+    } else if (strcmp(request->path, "/ping") == 0) {
+        set_response_body(response, 200, "pong\n");
+    
+    } else {
         set_response_body(response, 404, "Not Found\n");
     }
 }
@@ -539,8 +550,6 @@ void handle_head(HttpRequest *request, HttpResponse *response)
 
 void handle_unsupported(HttpRequest *request, HttpResponse *response)
 {
-    set_status(response, 405);
-    response->body = strdup("Method Not Allowed\n");
-
+    set_response_body(response, 405, "Method Not Allowed\n");
     add_response_header(response, "Allow", "GET, POST, HEAD");
 }
