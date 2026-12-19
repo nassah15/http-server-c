@@ -32,6 +32,7 @@ typedef struct {
     int header_count;
     char *body;
     size_t body_length;
+    const char *content_type;
 } HttpResponse;
 
 int setup_server_socket(int port);
@@ -60,6 +61,7 @@ void handle_unsupported(HttpRequest *request, HttpResponse *response);
 void set_response_body(HttpResponse *response, int status_code, const char *body);
 char *read_file(const char *filepath, size_t *out_length);
 static void set_file_response(HttpResponse *response, int status_code, const char *filepath);
+const char *get_mime_type(const char *filepath);
                     
 int main()
 {   
@@ -83,6 +85,10 @@ int main()
         else {
            printf("Client IP: %s\n", inet_ntoa(client_addr.sin_addr));
            printf("Client Port: %hu\n", ntohs(client_addr.sin_port));
+
+            // 2-second receive timeout
+            struct timeval tv = { .tv_sec = 2, .tv_usec = 0 };
+            setsockopt(client_fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
         }
 
         // where to read request to
@@ -257,9 +263,10 @@ int main()
         dispatch_request(&request, &response);
         printf("Status line: %s\n", response.status_line);
 
+        const char *content_type = response.content_type ? response.content_type : "text/plain";
         // response.headers.name[0] = Content-Type
         // response.headers.value[0] = text/plain
-        add_response_header(&response, "Content-Type", "text/plain");
+        add_response_header(&response, "Content-Type", content_type);
 
         char response_content_length[32];
 
@@ -550,6 +557,36 @@ char *read_file(const char *filepath, size_t *out_length)
     return buffer;
 }
 
+const char *get_mime_type(const char *filepath)
+{
+    if (filepath == NULL) {
+        return "application/octet-stream";
+    }
+
+    const char *dot = strrchr(filepath, '.');
+    if (dot == NULL) {
+        return "application/octet-stream";
+    }
+
+    if (strcmp(dot, ".html") == 0 || strcmp(dot, ".htm") == 0) {
+        return "text/html";
+    }
+    if (strcmp(dot, ".css") == 0) {
+        return "text/css";
+    }
+    if (strcmp(dot, ".png") == 0) {
+        return "image/png";
+    }
+    if (strcmp(dot, ".jpg") == 0 || strcmp(dot, ".jpeg") == 0) {
+        return "image/jpeg";
+    }
+    if (strcmp(dot, ".txt") == 0) {
+        return "text/plain";
+    }
+
+    return "application/octet-stream";
+}
+
 static void set_file_response(HttpResponse *response, int status_code, const char *filepath)
 {
     size_t len = 0;
@@ -559,12 +596,14 @@ static void set_file_response(HttpResponse *response, int status_code, const cha
         set_status(response, status_code);
         response->body = content;
         response->body_length = len;
+        response->content_type = get_mime_type(filepath);
         return;
     }
 
     size_t fallback_len = 0;
     char *fallback = read_file("public/404.html", &fallback_len);
     set_status(response, 404);
+    response->content_type = "text/html";
 
     if (fallback != NULL) {
         response->body = fallback;
@@ -583,6 +622,9 @@ void handle_get(HttpRequest *request, HttpResponse *response)
     else if (strcmp(request->path, "/about") == 0) {
         set_file_response(response, 200, "public/about.html");
     } 
+    else if (strcmp(request->path, "/style.css") == 0) {
+        set_file_response(response, 200, "public/style.css");
+    }
     else {
         set_file_response(response, 404, "public/404.html");
     }
