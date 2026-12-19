@@ -58,6 +58,8 @@ void handle_post(HttpRequest *request, HttpResponse *response);
 void handle_head(HttpRequest *request, HttpResponse *response);
 void handle_unsupported(HttpRequest *request, HttpResponse *response);
 void set_response_body(HttpResponse *response, int status_code, const char *body);
+char *read_file(const char *filepath, size_t *out_length);
+static void set_file_response(HttpResponse *response, int status_code, const char *filepath);
                     
 int main()
 {   
@@ -507,20 +509,82 @@ void set_response_body(HttpResponse *response, int status_code, const char *body
     response->body_length = response->body ? strlen(response->body) : 0;
 }
 
+char *read_file(const char *filepath, size_t *out_length)
+{
+    FILE *file = fopen(filepath, "rb");
+    if (file == NULL) {
+        return NULL;
+    }
+
+    if (fseek(file, 0, SEEK_END) != 0) {
+        fclose(file);
+        return NULL;
+    }
+
+    long size = ftell(file);
+    if (size < 0) {
+        fclose(file);
+        return NULL;
+    }
+    rewind(file);
+
+    char *buffer = malloc((size_t)size + 1);
+    if (buffer == NULL) {
+        fclose(file);
+        return NULL;
+    }
+
+    size_t bytes_read = fread(buffer, 1, (size_t)size, file);
+    fclose(file);
+
+    if (bytes_read != (size_t)size) {
+        free(buffer);
+        return NULL;
+    }
+
+    buffer[bytes_read] = '\0';
+    if (out_length != NULL) {
+        *out_length = bytes_read;
+    }
+
+    return buffer;
+}
+
+static void set_file_response(HttpResponse *response, int status_code, const char *filepath)
+{
+    size_t len = 0;
+    char *content = read_file(filepath, &len);
+
+    if (content != NULL) {
+        set_status(response, status_code);
+        response->body = content;
+        response->body_length = len;
+        return;
+    }
+
+    size_t fallback_len = 0;
+    char *fallback = read_file("public/404.html", &fallback_len);
+    set_status(response, 404);
+
+    if (fallback != NULL) {
+        response->body = fallback;
+        response->body_length = fallback_len;
+    } else {
+        response->body = strdup("<h1>404 Not Found</h1>");
+        response->body_length = response->body ? strlen(response->body) : 0;
+    }
+}
+
 void handle_get(HttpRequest *request, HttpResponse *response)
 {
     if (strcmp(request->path, "/") == 0) {
-        set_response_body(response, 200, "Hello world!\n");
-    }
-    
+        set_file_response(response, 200, "public/index.html");
+    } 
     else if (strcmp(request->path, "/about") == 0) {
-        set_response_body(response, 200, "C HTTP server for learning.\n");
-    
-    } else if (strcmp(request->path, "/ping") == 0) {
-        set_response_body(response, 200, "pong\n");
-    
-    } else {
-        set_response_body(response, 404, "Not Found\n");
+        set_file_response(response, 200, "public/about.html");
+    } 
+    else {
+        set_file_response(response, 404, "public/404.html");
     }
 }
 
