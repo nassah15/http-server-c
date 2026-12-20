@@ -1,16 +1,213 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <title>Home</title>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HTTP Server</title>
+  <style>
+    :root {
+      --bg: #050505;
+      --card: #0b0b0c;
+      --input-bg: #09090a;
+      --border: #262629;
+      --border-focus: #52525b;
+      --text: #f4f4f5;
+      --muted: #a1a1aa;
+      --placeholder: #52525b;
+      --btn-bg: #141416;
+      --btn-hover: #1d1d21;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 40px 20px 56px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      line-height: 1.5;
+    }
+
+    .page {
+      max-width: 920px;
+      margin: 0 auto;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 28px 30px 30px;
+    }
+
+    .card-header {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin-bottom: 8px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 28px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .nav {
+      display: flex;
+      gap: 16px;
+      font-size: 14px;
+    }
+
+    .nav a {
+      color: var(--muted);
+      text-decoration: none;
+    }
+
+    .nav a:hover {
+      color: var(--text);
+      text-decoration: underline;
+    }
+
+    .subtitle {
+      margin: 0 0 14px;
+      font-size: 15px;
+      color: var(--muted);
+    }
+
+    .intro {
+      margin: 0 0 24px;
+      font-size: 16px;
+      color: var(--text);
+    }
+
+    h2 {
+      margin: 0 0 18px;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .field {
+      margin-bottom: 18px;
+    }
+
+    label {
+      display: block;
+      margin-bottom: 8px;
+      font-size: 15px;
+      color: var(--text);
+    }
+
+    input[type="text"],
+    input[type="email"],
+    textarea {
+      width: 100%;
+      background: var(--input-bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      font-size: 16px;
+      font-family: inherit;
+      outline: none;
+      transition: border-color 0.15s ease;
+    }
+
+    input::placeholder,
+    textarea::placeholder {
+      color: var(--placeholder);
+    }
+
+    input:focus,
+    textarea:focus {
+      border-color: var(--border-focus);
+    }
+
+    textarea {
+      min-height: 112px;
+      resize: vertical;
+    }
+
+    button[type="submit"] {
+      width: 100%;
+      margin-top: 4px;
+      padding: 13px 18px;
+      background: var(--btn-bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      font-size: 16px;
+      font-weight: 500;
+      font-family: inherit;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    button[type="submit"]:hover {
+      background: var(--btn-hover);
+      border-color: var(--border-focus);
+    }
+  </style>
 </head>
 <body>
-  <nav>
-    <a href="/">Home</a> |
-    <a href="/about">About</a>
-  </nav>
+  <main class="page">
+    <section class="card">
+      <div class="card-header">
+        <h1>HTTP Server</h1>
+        <nav class="nav" aria-label="Server routes">
+          <a href="/about">About</a>
+          <a href="/submissions">Submissions</a>
+        </nav>
+      </div>
 
-  <h1>Home Page</h1>
-  <p>Server is serving index.html as text/html.</p>
+      <p class="subtitle">A lightweight HTTP server.</p>
+      <p class="intro">Welcome! This website is powered by a small HTTP server built from scratch in C.</p>
+
+      <h2>Send me a message</h2>
+
+      <form action="/submit" method="POST">
+        <div class="field">
+          <label for="name">Your name</label>
+          <input
+            id="name"
+            name="name"
+            type="text"
+            placeholder="Enter your name"
+            required
+          />
+        </div>
+
+        <div class="field">
+          <label for="email">Email address</label>
+          <input
+            id="email"
+            name="email"
+            type="email"
+            placeholder="you@example.com"
+            required
+          />
+        </div>
+
+        <div class="field">
+          <label for="message">Message</label>
+          <textarea
+            id="message"
+            name="message"
+            placeholder="Write something..."
+            required
+          ></textarea>
+        </div>
+
+        <button type="submit">Submit message</button>
+      </form>
+    </section>
+  </main>
 </body>
 </html>

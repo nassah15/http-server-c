@@ -6,6 +6,7 @@
 #include <arpa/inet.h> 
 #include <unistd.h>
 #include <stdlib.h>
+#include <strings.h>
 #define MAX_HEADERS 32
 
 typedef struct {
@@ -97,7 +98,6 @@ int main()
               Host: localhost:8080
         */
         ssize_t bytes_read = read(client_fd, buffer, sizeof(buffer) - 1);
-        // this is how i know how many were read
         if (bytes_read <= 0) {
             close(client_fd);
             continue;
@@ -209,6 +209,11 @@ int main()
 
         request.body = malloc(request.content_length + 1);
         // Point right past "\r\n\r\n"
+
+        if (request.body == NULL) {
+            close(client_fd);
+            continue;
+        }
         char *body_start = headers_end + 4;
 
         // Calculate how many body bytes were already captured in first read()
@@ -225,11 +230,6 @@ int main()
         //  Copy initial body bytes into request_body
         if (total_received > 0) {
             memcpy(request.body, body_start, total_received);
-        }
-
-        if (request.body == NULL) {
-            close(client_fd);
-            continue;
         }
 
         while (total_received < request.content_length) {
@@ -334,6 +334,8 @@ int setup_server_socket(int port){
     }
 
     // SOMAXCONN gives queue largest allowable capacity
+    // SYN - received SYN and sent SYN-ACK
+    // ESTABLISHED queue for completed handshakes where accept plucks from
     if (listen(my_socket, SOMAXCONN) < 0) {
         perror("Listen failed");
         close(my_socket);
@@ -436,7 +438,8 @@ char *build_response(HttpResponse *response, size_t *out_total_length)
 
     const char *status = response->status_line ? response->status_line : "HTTP/1.1 500 Internal Server Error";
     const char *content_type = response->content_type ? response->content_type : "text/plain";
-    size_t body_len = (response->body != NULL) ? response->body_length : 0;
+    size_t content_len = response->body_length;
+    size_t wire_body_len = (response->body != NULL) ? response->body_length : 0;
 
     char headers[2048];
     int header_len = snprintf(
@@ -449,7 +452,7 @@ char *build_response(HttpResponse *response, size_t *out_total_length)
         "\r\n",
         status,
         content_type,
-        body_len
+        content_len
     );
 
     /*
@@ -464,15 +467,15 @@ char *build_response(HttpResponse *response, size_t *out_total_length)
         return NULL;
     }
 
-    size_t total_len = (size_t)header_len + body_len;
+    size_t total_len = (size_t)header_len + wire_body_len;
     char *wire = malloc(total_len);
     if (wire == NULL) {
         return NULL;
     }
 
     memcpy(wire, headers, (size_t)header_len);
-    if (body_len > 0 && response->body != NULL) {
-        memcpy(wire + header_len, response->body, body_len);
+    if (wire_body_len > 0 && response->body != NULL) {
+        memcpy(wire + header_len, response->body, wire_body_len);
     }
 
     /*
@@ -511,6 +514,7 @@ int send_all(int client_fd, const char *buf, size_t len)
 }
 
 int send_response(int client_fd, HttpResponse *response) {
+    // total going out
     size_t total_len = 0;
     char *wire = build_response(response, &total_len);
     if (wire == NULL) {
@@ -618,10 +622,12 @@ const char *get_mime_type(const char *filepath)
 
 static void set_file_response(HttpResponse *response, int status_code, const char *filepath)
 {
+    // total going out
     size_t len = 0;
     char *content = read_file(filepath, &len);
 
     if (content != NULL) {
+        // eg HTTP/1.1 200 OK
         set_status(response, status_code);
         response->body = content;
         response->body_length = len;
@@ -672,6 +678,7 @@ void handle_post(HttpRequest *request, HttpResponse *response)
         return;
     }
 
+    // HTTP/1.1 200 OK
     set_status(response, 200);
     
     if (request->body != NULL && request->content_length > 0) {
