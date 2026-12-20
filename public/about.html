@@ -1,16 +1,251 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <title>About</title>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>About HTTP Server</title>
+  <style>
+    :root {
+      --bg: #050505;
+      --card: #0b0b0c;
+      --border: #262629;
+      --text: #f4f4f5;
+      --muted: #a1a1aa;
+
+      --node-blue-bg: #0a101a;
+      --node-blue-border: #1b2a44;
+
+      --node-green-bg: #08150e;
+      --node-green-border: #173a28;
+
+      --node-amber-bg: #171207;
+      --node-amber-border: #3d2e12;
+
+      --node-purple-bg: #120a1c;
+      --node-purple-border: #2f1b49;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 40px 20px 56px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      line-height: 1.5;
+    }
+
+    .page {
+      max-width: 920px;
+      margin: 0 auto;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 28px 30px 32px;
+    }
+
+    .card-header {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin-bottom: 8px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 28px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .nav {
+      display: flex;
+      gap: 16px;
+      font-size: 14px;
+    }
+
+    .nav a {
+      color: var(--muted);
+      text-decoration: none;
+    }
+
+    .nav a:hover {
+      color: var(--text);
+      text-decoration: underline;
+    }
+
+    .subtitle {
+      margin: 0 0 24px;
+      font-size: 15px;
+      color: var(--muted);
+    }
+
+    .section {
+      margin-bottom: 24px;
+    }
+
+    h2 {
+      margin: 0 0 10px;
+      font-size: 19px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .details {
+      margin: 0;
+      padding-left: 20px;
+      color: var(--text);
+    }
+
+    .details li {
+      margin-bottom: 8px;
+    }
+
+    .details strong {
+      font-weight: 600;
+    }
+
+    .diagram-card {
+      margin-top: 26px;
+      background: #080809;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 28px 24px;
+    }
+
+    .flow {
+      max-width: 680px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    .node {
+      width: 100%;
+      text-align: center;
+      border-radius: 10px;
+      padding: 14px 18px;
+      border: 1px solid var(--border);
+    }
+
+    .node-title {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .node-sub {
+      margin-top: 3px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .node--blue {
+      background: var(--node-blue-bg);
+      border-color: var(--node-blue-border);
+    }
+
+    .node--green {
+      background: var(--node-green-bg);
+      border-color: var(--node-green-border);
+    }
+
+    .node--amber {
+      background: var(--node-amber-bg);
+      border-color: var(--node-amber-border);
+    }
+
+    .node--purple {
+      background: var(--node-purple-bg);
+      border-color: var(--node-purple-border);
+    }
+
+    .arrow {
+      height: 26px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--muted);
+      font-size: 15px;
+      user-select: none;
+    }
+  </style>
 </head>
 <body>
-  <nav>
-    <a href="/">Home</a> |
-    <a href="/about">About</a>
-  </nav>
+  <main class="page">
+    <section class="card">
+      <div class="card-header">
+        <h1>About HTTP Server</h1>
+        <nav class="nav" aria-label="Server routes">
+          <a href="/">Home</a>
+          <a href="/submissions">Submissions</a>
+        </nav>
+      </div>
+      <h2>What is this?</h2>
+      <ul class="details" style="list-style: none; padding-left: 0;">
+        <li>A minimal HTTP/1.1 server written in C.</li>
+      </ul>   
 
-  <h1>About Page</h1>
-  <p>Server resolved a second HTML route.</p>
+      <div class="section">
+        <h3>How does it work?</h3>
+        <ul class="details">
+          <li><strong>TCP sockets:</strong> Uses TCP sockets to accept client connections.</li>
+          <li><strong>Request handling:</strong> Parses the HTTP method, URL, headers and body.</li>
+          <li><strong>Routing:</strong> Maps requests to handlers based on their method and path.</li>
+          <li><strong>Responses:</strong> Constructs HTTP responses with status codes, headers and bodies.</li>
+          <li><strong>POST handling:</strong> Accepts form submissions and stores them in memory.</li>
+        </ul>
+      </div>
+
+      <div class="section">
+        <h2>Architecture</h2>
+        <div class="diagram-card" role="img" aria-label="Request flow from Browser or curl through TCP Socket, HTTP Parser, Router, and HTTP Response">
+          <div class="flow">
+            <div class="node node--blue">
+              <div class="node-title">Browser / curl</div>
+              <div class="node-sub">HTTP request</div>
+            </div>
+
+            <div class="arrow" aria-hidden="true">&darr;</div>
+
+            <div class="node node--green">
+              <div class="node-title">TCP Socket</div>
+              <div class="node-sub">accept() / recv()</div>
+            </div>
+
+            <div class="arrow" aria-hidden="true">&darr;</div>
+
+            <div class="node node--amber">
+              <div class="node-title">HTTP Parser</div>
+              <div class="node-sub">Method, path, headers, body</div>
+            </div>
+
+            <div class="arrow" aria-hidden="true">&darr;</div>
+
+            <div class="node node--purple">
+              <div class="node-title">Router</div>
+              <div class="node-sub">GET / POST handlers</div>
+            </div>
+
+            <div class="arrow" aria-hidden="true">&darr;</div>
+
+            <div class="node node--green">
+              <div class="node-title">HTTP Response</div>
+              <div class="node-sub">Status, headers, body</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
 </body>
 </html>
