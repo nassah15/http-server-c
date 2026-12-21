@@ -226,12 +226,13 @@ int main()
         }
 
         request.body = malloc(request.content_length + 1);
-        // Point right past "\r\n\r\n"
 
         if (request.body == NULL) {
             close(client_fd);
             continue;
         }
+
+        // Point right past "\r\n\r\n"
         char *body_start = headers_end + 4;
 
         // Calculate how many body bytes were already captured in first read()
@@ -1088,7 +1089,7 @@ void handle_post(HttpRequest *request, HttpResponse *response)
     Submission sub = {0};
     const char *body = request->body ? request->body : "";
 
-    // eg Grace Hopper to sub.name
+    // eg Grace+Hopper into Grace Hopper to sub.name
     extract_form_field(body, "name", sub.name, sizeof(sub.name));
     // eg grace@example.com
     extract_form_field(body, "email", sub.email, sizeof(sub.email));
