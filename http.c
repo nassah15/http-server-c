@@ -1012,7 +1012,7 @@ void handle_get(HttpRequest *request, HttpResponse *response)
 
     else if (strcmp(request->path, "/success") == 0) {
         if (submission_count == 0) {
-            set_response_body(response, 404, "No submissions yet\n");
+            set_file_response(response, 404, "public/no-submissions.html");
             return;
         }
 

@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>No Submissions Yet — HTTP Server</title>
+  <style>
+    :root {
+      --bg: #000000;
+      --card: #08090a;
+      --border: #1e2226;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --btn-bg: #111315;
+      --btn-hover: #181b1e;
+      --warn-bg: #241907;
+      --warn-border: #5c3d0c;
+      --warn-text: #f59e0b;
+      --green-pill-bg: #092112;
+      --green-pill-border: #144323;
+      --green-pill-text: #22c55e;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 32px 16px;
+    }
+
+    .card {
+      width: 100%;
+      max-width: 820px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      overflow: hidden;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 20px 28px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand {
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .status-pill {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--green-pill-text);
+      background: var(--green-pill-bg);
+      border: 1px solid var(--green-pill-border);
+      padding: 4px 12px;
+      border-radius: 999px;
+    }
+
+    .content {
+      padding: 48px 36px 36px;
+      text-align: center;
+    }
+
+    .icon-badge {
+      width: 68px;
+      height: 68px;
+      margin: 0 auto 24px;
+      border-radius: 999px;
+      background: var(--warn-bg);
+      border: 1px solid var(--warn-border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .icon-badge svg {
+      width: 34px;
+      height: 34px;
+      stroke: var(--warn-text);
+      stroke-width: 2.2;
+      fill: none;
+    }
+
+    .code {
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--warn-text);
+      margin-bottom: 8px;
+    }
+
+    h1 {
+      margin: 0 0 12px;
+      font-size: 32px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .subtitle {
+      margin: 0 auto 32px;
+      max-width: 520px;
+      font-size: 16px;
+      line-height: 1.6;
+      color: var(--muted);
+    }
+
+    .actions {
+      max-width: 520px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      width: 100%;
+      padding: 14px 20px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--btn-bg);
+      color: var(--text);
+      text-decoration: none;
+      font-size: 15px;
+      font-weight: 500;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .btn:hover {
+      background: var(--btn-hover);
+      border-color: #2b3138;
+    }
+
+    .btn svg {
+      width: 18px;
+      height: 18px;
+      stroke: currentColor;
+      stroke-width: 1.8;
+      fill: none;
+      flex-shrink: 0;
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <header class="topbar">
+      <div class="brand">HTTP Server</div>
+      <span class="status-pill">Online</span>
+    </header>
+
+    <section class="content">
+      <div class="icon-badge" aria-hidden="true">
+        <svg viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="9"></circle>
+          <path d="M12 8v5" stroke-linecap="round"></path>
+          <circle cx="12" cy="16.5" r="0.8" fill="currentColor" stroke="none"></circle>
+        </svg>
+      </div>
+
+      <div class="code">Empty Queue</div>
+      <h1>No submissions yet</h1>
+      <p class="subtitle">Submit the form on the homepage first so there is a recent submission to show here.</p>
+
+      <nav class="actions" aria-label="Empty submissions navigation">
+        <a class="btn" href="/">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5z" stroke-linejoin="round"></path>
+          </svg>
+          Back to homepage
+        </a>
+
+        <a class="btn" href="/submissions">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="5" cy="7" r="1"></circle>
+            <circle cx="5" cy="12" r="1"></circle>
+            <circle cx="5" cy="17" r="1"></circle>
+            <path d="M9 7h10M9 12h10M9 17h10" stroke-linecap="round"></path>
+          </svg>
+          View all submissions
+        </a>
+      </nav>
+    </section>
+  </main>
+</body>
+</html>
