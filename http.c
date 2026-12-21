@@ -77,6 +77,8 @@ static void extract_form_field(const char *body, const char *key, char *out, siz
 static void html_escape(char *dst, size_t dst_size, const char *src);
 static char *replace_all(const char *src, const char *token, const char *replacement);
 static char *render_success_html(const Submission *sub);
+static char *build_submissions_cards(void);
+static char *render_submissions_html(void);
                     
 int main()
 {   
@@ -905,21 +907,116 @@ static char *render_success_html(const Submission *sub)
     return html;
 }
 
+// builds html card
+static char *build_submissions_cards(void)
+{
+    if (submission_count == 0) {
+        return strdup("<div class=\"empty\">No submissions yet.</div>");
+    }
+
+    // max size out can hold
+    size_t cap = 2048;
+    // how many inside out
+    size_t len = 0;
+    char *out = malloc(cap);
+    if (!out) return NULL;
+    out[0] = '\0';
+
+    // Newest first
+    for (int i = submission_count - 1; i >= 0; i--) {
+        const Submission *s = &submissions[i];
+
+        char safe_name[600];
+        char safe_email[900];
+        char safe_message[3000];
+        html_escape(safe_name, sizeof(safe_name), s->name); // eg Grace Hopper\0
+        html_escape(safe_email, sizeof(safe_email), s->email); // eg grace@example.com\0
+        html_escape(safe_message, sizeof(safe_message), s->message); // eg Hi! Need C &amp; sockets help.\0. & became &amp
+
+        char card[4800];
+        int n = snprintf(
+            card,
+            sizeof(card),
+            "<article class=\"submission-card\">"
+            "<h3 class=\"sub-name\">%s</h3>"
+            "<p class=\"sub-email\">%s</p>"
+            "<p class=\"sub-message\">%s</p>"
+            "<p class=\"sub-id\">Submission #%d</p>"
+            "</article>",
+            safe_name,
+            safe_email,
+            safe_message,
+            i + 1
+        );
+        if (n < 0) {
+            free(out);
+            return NULL;
+        }
+
+        if (len + (size_t)n + 1 > cap) {
+            while (len + (size_t)n + 1 > cap) cap *= 2;
+            char *next = realloc(out, cap);
+            if (!next) {
+                free(out);
+                return NULL;
+            }
+            out = next; // realloc if needed eg 2048 x 2 
+        }
+
+        memcpy(out + len, card, (size_t)n + 1);
+        len += (size_t)n;
+    }
+
+    return out;
+}
+
+static char *render_submissions_html(void)
+{
+    size_t file_len = 0;
+    char *html = read_file("public/submissions.html", &file_len);
+    if (!html) return NULL;
+
+    char *cards = build_submissions_cards(); 
+    if (!cards) {
+        free(html);
+        return NULL;
+    }
+
+    char count_str[32];
+    snprintf(count_str, sizeof(count_str), "%d", submission_count);
+
+    char *tmp = replace_all(html, "{{COUNT}}", count_str); // eg {{COUNT}} with 3
+    free(html);
+    if (!tmp) {
+        free(cards);
+        return NULL;
+    }
+    html = tmp;
+
+    // eg {{SUBMISSIONS_CARDS}} with actual card built from build_submissions_cards()
+    tmp = replace_all(html, "{{SUBMISSIONS_CARDS}}", cards);
+    free(cards);
+    free(html);
+    return tmp;
+}
+
 void handle_get(HttpRequest *request, HttpResponse *response)
 {
     if (strcmp(request->path, "/") == 0) {
         set_file_response(response, 200, "public/index.html");
     } 
+
     else if (strcmp(request->path, "/about") == 0) {
         set_file_response(response, 200, "public/about.html");
     } 
+
     else if (strcmp(request->path, "/success") == 0) {
         if (submission_count == 0) {
             set_response_body(response, 404, "No submissions yet\n");
             return;
         }
 
-        // eg replaced  {{NAME}} with Grace in html file
+        // eg replace  {{NAME}} with Grace in html file
         char *page = render_success_html(&submissions[submission_count - 1]); 
         if (!page) {
             set_response_body(response, 500, "Failed to load success page\n");
@@ -931,6 +1028,20 @@ void handle_get(HttpRequest *request, HttpResponse *response)
         response->body = page;
         response->body_length = strlen(page);
     } 
+
+    else if (strcmp(request->path, "/submissions") == 0) {
+        char *page = render_submissions_html(); // replace {{COUNT}} and {{SUBMISSIONS_CARDS}} with number and card
+        if (!page) {
+            set_response_body(response, 500, "Failed to load submissions page\n");
+            return;
+        }
+
+        set_status(response, 200);
+        response->content_type = "text/html";
+        response->body = page;
+        response->body_length = strlen(page);
+    }
+
     else {
         set_file_response(response, 404, "public/404.html");
     }

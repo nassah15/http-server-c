@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Submissions — My Toy HTTP Server</title>
+  <style>
+    :root {
+      --bg: #000000;
+      --card: #08090a;
+      --border: #1e2226;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --btn-bg: #111315;
+      --btn-hover: #181b1e;
+      --green-pill-bg: #092112;
+      --green-pill-border: #144323;
+      --green-pill-text: #22c55e;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      display: flex;
+      justify-content: center;
+      padding: 32px 16px;
+    }
+
+    .dashboard {
+      width: 100%;
+      max-width: 860px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      overflow: hidden;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 20px 28px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand {
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .status-pill {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--green-pill-text);
+      background: var(--green-pill-bg);
+      border: 1px solid var(--green-pill-border);
+      padding: 4px 12px;
+      border-radius: 999px;
+    }
+
+    .content {
+      padding: 32px 28px 28px;
+    }
+
+    h1 {
+      margin: 0 0 8px;
+      font-size: 32px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .subtitle {
+      margin: 0 0 28px;
+      font-size: 15px;
+      color: var(--muted);
+    }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 24px;
+      margin-bottom: 32px;
+    }
+
+    .stat-value {
+      font-size: 28px;
+      font-weight: 600;
+      line-height: 1.2;
+      margin-bottom: 6px;
+    }
+
+    .stat-label {
+      font-size: 14px;
+      color: var(--muted);
+    }
+
+    .section-title {
+      margin: 0 0 16px;
+      font-size: 18px;
+      font-weight: 600;
+    }
+
+    .cards {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      margin-bottom: 24px;
+    }
+
+    .submission-card {
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px 20px;
+      background: rgba(255, 255, 255, 0.01);
+    }
+
+    .sub-name {
+      font-size: 17px;
+      font-weight: 600;
+      margin: 0 0 4px;
+    }
+
+    .sub-email {
+      font-size: 14px;
+      color: var(--muted);
+      margin: 0 0 10px;
+    }
+
+    .sub-message {
+      font-size: 16px;
+      margin: 0 0 8px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .sub-id {
+      font-size: 14px;
+      color: var(--muted);
+      margin: 0;
+    }
+
+    .empty {
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 24px;
+      text-align: center;
+      color: var(--muted);
+    }
+
+    .btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      width: 100%;
+      padding: 14px 20px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--btn-bg);
+      color: var(--text);
+      text-decoration: none;
+      font-size: 15px;
+      font-weight: 500;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .btn:hover {
+      background: var(--btn-hover);
+      border-color: #2b3138;
+    }
+
+    .btn svg {
+      width: 18px;
+      height: 18px;
+      stroke: currentColor;
+      stroke-width: 1.8;
+      fill: none;
+      flex-shrink: 0;
+    }
+  </style>
+</head>
+<body>
+  <main class="dashboard">
+    <header class="topbar">
+      <div class="brand">HTTP Server</div>
+      <span class="status-pill">Online</span>
+    </header>
+
+    <section class="content">
+      <h1>Submissions</h1>
+      <p class="subtitle">Messages received by the server.</p>
+
+      <div class="stats">
+        <div>
+          <div class="stat-value">{{COUNT}}</div>
+          <div class="stat-label">Total submissions</div>
+        </div>
+        <div>
+          <div class="stat-value">{{COUNT}}</div>
+          <div class="stat-label">Stored in memory</div>
+        </div>
+      </div>
+
+      <h2 class="section-title">Recent messages</h2>
+      <div class="cards">
+        {{SUBMISSIONS_CARDS}}
+      </div>
+
+      <a class="btn" href="/">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M19 12H5M11 6l-6 6 6 6" stroke-linecap="round" stroke-linejoin="round"></path>
+        </svg>
+        Back to homepage
+      </a>
+    </section>
+  </main>
+</body>
+</html>
