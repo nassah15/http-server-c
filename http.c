@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <strings.h>
 #define MAX_HEADERS 32
+#define MAX_SUBMISSIONS 100
 
 typedef struct {
     char name[128];
@@ -36,6 +37,15 @@ typedef struct {
     const char *content_type;
 } HttpResponse;
 
+typedef struct {
+    char name[100];
+    char email[150];
+    char message[500];
+} Submission;
+
+static Submission submissions[MAX_SUBMISSIONS];
+static int submission_count = 0;
+
 int setup_server_socket(int port);
 void route_request(const char *method, const char *path, const char *version, const char **statusline_ptr, const char **body_ptr);
 const char *get_header(const HttpHeader *headers, int header_count, const char *name);
@@ -61,6 +71,12 @@ char *read_file(const char *filepath, size_t *out_length);
 static void set_file_response(HttpResponse *response, int status_code, const char *filepath);
 const char *get_mime_type(const char *filepath);
 int send_all(int client_fd, const char *buf, size_t len);
+static int hex_val(char c);
+static void url_decode(char *dst, const char *src, size_t dst_size);
+static void extract_form_field(const char *body, const char *key, char *out, size_t out_size);
+static void html_escape(char *dst, size_t dst_size, const char *src);
+static char *replace_all(const char *src, const char *token, const char *replacement);
+static char *render_success_html(const Submission *sub);
                     
 int main()
 {   
@@ -260,25 +276,6 @@ int main()
         // copy body length if there or zero
         dispatch_request(&request, &response);
         printf("Status line: %s\n", response.status_line);
-
-        const char *content_type = response.content_type ? response.content_type : "text/plain";
-        // response.headers.name[0] = Content-Type
-        // response.headers.value[0] = text/plain
-        add_response_header(&response, "Content-Type", content_type);
-
-        char response_content_length[32];
-
-        snprintf(response_content_length, sizeof(response_content_length),
-         "%zu", response.body_length);
-
-        // response.headers.name[1] = Content-Length
-        // response.headers.value[1] = 12
-        add_response_header(&response, "Content-Length", response_content_length);
-
-        // response.headers.name[2] = Connection
-        // response.headers.value[2] = close
-        add_response_header(&response, "Connection", "close");
-
         send_response(client_fd, &response);
 
         free(response.status_line);
@@ -388,6 +385,14 @@ void set_status(HttpResponse *response, int status_code) {
             status_message = "Method Not Allowed";
             break;
 
+        case 507:
+            status_message = "Insufficient Storage";
+            break;
+
+        case 303:
+            status_message =  "See Other";
+            break;
+
         default:
             status_message = "Unknown Status";
             break;
@@ -442,18 +447,52 @@ char *build_response(HttpResponse *response, size_t *out_total_length)
     size_t wire_body_len = (response->body != NULL) ? response->body_length : 0;
 
     char headers[2048];
-    int header_len = snprintf(
-        headers,
-        sizeof(headers),
-        "%s\r\n"
-        "Content-Type: %s\r\n"
+    int header_len = snprintf(headers, sizeof(headers), "%s\r\n", status);
+    if (header_len < 0 || (size_t)header_len >= sizeof(headers)) {
+        return NULL;
+    }
+
+    // any custom headers added via add_response_header()
+    for (int i = 0; i < response->header_count; i++) {
+        int n = snprintf(
+            headers + header_len,
+            sizeof(headers) - (size_t)header_len,
+            "%s: %s\r\n",
+            response->headers[i].name, // eg Location: success\r\n
+            response->headers[i].value
+        );
+        if (n < 0 || (size_t)(header_len + n) >= sizeof(headers)) {
+            return NULL;
+        }
+        header_len += n;
+    }
+
+    // if body exists
+    if (content_len > 0) {
+        int n = snprintf(
+            headers + header_len,
+            sizeof(headers) - (size_t)header_len,
+            "Content-Type: %s\r\n",
+            content_type
+        );
+        if (n < 0 || (size_t)(header_len + n) >= sizeof(headers)) {
+            return NULL;
+        }
+        header_len += n;
+    }
+
+    int n = snprintf(
+        headers + header_len,
+        sizeof(headers) - (size_t)header_len,
         "Content-Length: %zu\r\n"
         "Connection: close\r\n"
         "\r\n",
-        status,
-        content_type,
         content_len
     );
+    if (n < 0 || (size_t)(header_len + n) >= sizeof(headers)) {
+        return NULL;
+    }
+    header_len += n;
 
     /*
         headers after snprintf
@@ -604,15 +643,6 @@ const char *get_mime_type(const char *filepath)
     if (strcmp(dot, ".html") == 0 || strcmp(dot, ".htm") == 0) {
         return "text/html";
     }
-    if (strcmp(dot, ".css") == 0) {
-        return "text/css";
-    }
-    if (strcmp(dot, ".png") == 0) {
-        return "image/png";
-    }
-    if (strcmp(dot, ".jpg") == 0 || strcmp(dot, ".jpeg") == 0) {
-        return "image/jpeg";
-    }
     if (strcmp(dot, ".txt") == 0) {
         return "text/plain";
     }
@@ -649,6 +679,232 @@ static void set_file_response(HttpResponse *response, int status_code, const cha
     }
 }
 
+// converts single hex char to its int value
+static int hex_val(char c) {
+
+    // ASCII '0' is (48) 
+    // subtracting 48 gives actual int
+    // eg '5' is 53, '5' - '0' is 53 - 48 = 5
+    if (c >= '0' && c <= '9') return c - '0';
+    // 'a' - 'a' + 10  → 97 - 97 + 10 = 10
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    // 'F' - 'A' + 10 → 70 - 65 + 10 = 15
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+/* 
+    application/x-www-form-urlencoded is the default
+    content type browsers use to send HTML form data 
+    in a POST request body
+
+    name=Grace+Hopper&email=grace%40example.com&message=Hi%21+Need+C+%26+sockets+help.
+*/
+// Decodes application/x-www-form-urlencoded into dst buffer (NUL-terminated)
+// Grace+Hopper turns to Grace hopper in dst
+static void url_decode(char *dst, const char *src, size_t dst_size) {
+    size_t di = 0;
+    for (size_t si = 0; src[si] != '\0' && di + 1 < dst_size; si++) {
+        if (src[si] == '+') {
+            dst[di++] = ' ';
+            // checks for % and next 2 are non NULL
+        } else if (src[si] == '%' && src[si + 1] && src[si + 2]) {
+            int hi = hex_val(src[si + 1]); // convert to int eg 2 (0000 0010)
+            int lo = hex_val(src[si + 2]);
+            if (hi >= 0 && lo >= 0) {
+                /* 
+                     0010 0000   (hi << 4 = 32)
+                    |0000 0110   (lo      =  6)
+                    -----------
+                    0010 0110   (Result  = 38) and 38 is '&'
+                */
+                dst[di++] = (char)((hi << 4) | lo); 
+                si += 2;
+            } 
+            else {
+                dst[di++] = src[si];
+            }
+        } else {
+            dst[di++] = src[si];
+        }
+    }
+    dst[di] = '\0';
+}
+
+// searches raw POST request body for a specific field name(key) like name=Grace
+// pulls out its raw value, URL-decodes it, and writes the clean text into out buffer
+static void extract_form_field(const char *body, const char *key, char *out, size_t out_size) {
+    out[0] = '\0';
+    if (!body || !key || out_size == 0) return;
+
+    size_t key_len = strlen(key);
+    // eg "name=Grace+Hopper&email=grace%40example.com&message=Hi%21+Need+C+%26+sockets+help.";
+    const char *p = body;
+
+    while (*p) {
+        // first occurence of '&'
+        const char *amp = strchr(p, '&');
+        // pointer subtraction gives exact character length of key=value chunk before the '&'
+        size_t pair_len = amp ? (size_t)(amp - p) : strlen(p);
+        // scans first key_value length to find '='
+        const char *eq = memchr(p, '=', pair_len);
+
+        if (eq) {
+            // length '=' to start of body
+            size_t name_len = (size_t)(eq - p);
+            if (name_len == key_len && strncmp(p, key, key_len) == 0) {
+                // eg =Grace
+                const char *val_start = eq + 1;
+                size_t val_len = (size_t)((p + pair_len) - val_start);
+                char *raw_val = malloc(val_len + 1);
+                if (raw_val) {
+                    memcpy(raw_val, val_start, val_len);
+                    raw_val[val_len] = '\0';
+                    // eg Grace Hopper
+                    url_decode(out, raw_val, out_size);
+                    free(raw_val);
+                }
+                return;
+            }
+        }
+
+        if (!amp) break;
+        p = amp + 1;
+    }
+}
+
+// Turns unsafe HTML characters into safe text (e.g. '<' -> "&lt;")
+static void html_escape(char *dst, size_t dst_size, const char *src)
+{
+    size_t di = 0;
+    for (size_t si = 0; src[si] != '\0' && di + 1 < dst_size; si++) {
+        const char *rep = NULL;
+        switch (src[si]) {
+            case '&':  rep = "&amp;";  break;
+            case '<':  rep = "&lt;";   break;
+            case '>':  rep = "&gt;";   break;
+            case '"':  rep = "&quot;"; break;
+            case '\'': rep = "&#39;";  break;
+            default:   break;
+        }
+
+        if (rep != NULL) {
+            size_t rlen = strlen(rep);
+            if (di + rlen >= dst_size) break; // stop safely if out of space
+            memcpy(dst + di, rep, rlen);
+            di += rlen;
+        } else {
+            dst[di++] = src[si];
+        }
+    }
+    dst[di] = '\0';
+}
+
+// Replaces every occurrence of `token` in `src` with `replacement`
+// eg {{NAME}} is token replace with Grace
+static char *replace_all(const char *src, const char *token, const char *replacement)
+{
+    size_t token_len = strlen(token);
+    size_t rep_len = strlen(replacement);
+
+    // Count how many times token appears so we allocate the exact right size
+    size_t count = 0;
+    const char *p = src;
+    while ((p = strstr(p, token)) != NULL) { // eg {{NAME}}
+        count++;
+        p += token_len;
+    }
+
+    size_t new_len = strlen(src) + count * (rep_len - token_len);
+    char *out = malloc(new_len + 1);
+    if (!out) return NULL;
+
+    char *w = out;
+    p = src;
+    const char *match;
+    while ((match = strstr(p, token)) != NULL) { // eg {{NAME}}
+        size_t chunk = (size_t)(match - p); // bytes before token
+        memcpy(w, p, chunk); // copy bytes before token
+        w += chunk; 
+        memcpy(w, replacement, rep_len); // copy replacement eg Grace
+        w += rep_len;
+        p = match + token_len; // forward past {{NAME}}
+    }
+    strcpy(w, p); 
+    return out;
+}
+
+// Loads public/success.html and fills in the submission safely
+static char *render_success_html(const Submission *sub)
+{
+    size_t file_len = 0;
+    char *html = read_file("public/success.html", &file_len);
+    if (!html) return NULL;
+
+    char first_raw[100];
+    snprintf(first_raw, sizeof(first_raw), "%s", sub->name); // eg Grace Hopper
+    char *space = strchr(first_raw, ' ');
+    if (space) *space = '\0';
+
+    // Escape buffers (worst case is 6x size because '\'' -> "&#39;")
+    char safe_first[600];
+    char safe_name[600];
+    char safe_email[900];
+    char safe_message[3000];
+
+    html_escape(safe_first, sizeof(safe_first), first_raw); // Grace\0 in safe_first
+    html_escape(safe_name, sizeof(safe_name), sub->name); // Grace Hopper\0
+    html_escape(safe_email, sizeof(safe_email), sub->email); // grace@example.com\0
+    html_escape(safe_message, sizeof(safe_message), sub->message); // Hi! Need C &amp; sockets help.\0. & became &amp
+
+    // Swap placeholders one by one
+    char *tmp;
+
+
+    /* 
+        <h1>Thanks, {{FIRST_NAME}}!</h1> to
+        <h1>Thanks, Grace!</h1>
+    */
+    tmp = replace_all(html, "{{FIRST_NAME}}", safe_first);
+    free(html);
+    if (!tmp) return NULL;
+    html = tmp;
+
+    /* 
+        <p>Full name: {{NAME}} ({{EMAIL}})</p> to 
+        <p>Full name: Grace Hopper ({{EMAIL}})</p>
+    */
+    tmp = replace_all(html, "{{NAME}}", safe_name);
+    free(html);
+    if (!tmp) return NULL;
+    html = tmp;
+
+    /* 
+        <p>Full name: {{NAME}} ({{EMAIL}})</p> to 
+        <p>Full name: Grace Hopper grace@example.com</p>
+    */
+    tmp = replace_all(html, "{{EMAIL}}", safe_email);
+    free(html);
+    if (!tmp) return NULL;
+    html = tmp;
+
+    /* 
+        <h1>Thanks, {{FIRST_NAME}}!</h1>
+        <p>Full name: {{NAME}} ({{EMAIL}})</p>
+        <p>Message: {{MESSAGE}}</p>
+
+        <h1>Thanks, Grace!</h1>
+        <p>Full name: Grace Hopper grace@example.com</p>
+        <p>Message: Hi! Need C &amp; sockets help</p>
+    */
+    tmp = replace_all(html, "{{MESSAGE}}", safe_message);
+    free(html);
+    if (!tmp) return NULL;
+    html = tmp;
+
+    return html;
+}
+
 void handle_get(HttpRequest *request, HttpResponse *response)
 {
     if (strcmp(request->path, "/") == 0) {
@@ -657,15 +913,24 @@ void handle_get(HttpRequest *request, HttpResponse *response)
     else if (strcmp(request->path, "/about") == 0) {
         set_file_response(response, 200, "public/about.html");
     } 
-    else if (strcmp(request->path, "/style.css") == 0) {
-        set_file_response(response, 200, "public/style.css");
-    }
-    else if (strcmp(request->path, "/cows.png") == 0) {
-        set_file_response(response, 200, "public/cows.png");
+    else if (strcmp(request->path, "/success") == 0) {
+        if (submission_count == 0) {
+            set_response_body(response, 404, "No submissions yet\n");
+            return;
+        }
+
+        // eg replaced  {{NAME}} with Grace in html file
+        char *page = render_success_html(&submissions[submission_count - 1]); 
+        if (!page) {
+            set_response_body(response, 500, "Failed to load success page\n");
+            return;
+        }
+
+        set_status(response, 200);
+        response->content_type = "text/html";
+        response->body = page;
+        response->body_length = strlen(page);
     } 
-    else if (strcmp(request->path, "/car.jpg") == 0) {
-        set_file_response(response, 200, "public/car.jpg");
-    }
     else {
         set_file_response(response, 404, "public/404.html");
     }
@@ -673,25 +938,65 @@ void handle_get(HttpRequest *request, HttpResponse *response)
 
 void handle_post(HttpRequest *request, HttpResponse *response)
 {
-    if (strcmp(request->path, "/echo") != 0) {
-        set_response_body(response, 404, "Not Found\n");
+    if (strcmp(request->path, "/echo") == 0) {
+        set_status(response, 200);
+        
+        if (request->body != NULL && request->content_length > 0) {
+            asprintf(&response->body, "%s\n", request->body);
+        } 
+        else {
+            response->body = strdup("No data received\n");
+        }
+        if (response->body != NULL) {
+            response->body_length = strlen(response->body);
+        }
         return;
     }
 
-    // HTTP/1.1 200 OK
-    set_status(response, 200);
+    if (strcmp(request->path, "/submit") != 0) {
+        set_response_body(response, 404, "Not Found\n");
+        return;
+    }
     
-    if (request->body != NULL && request->content_length > 0) {
-        asprintf(&response->body, "%s\n", request->body);
+    if (request->content_length < 0 || request->content_length > 65536) {
+        set_response_body(response, 400, "Invalid Content-Length\n");
+        return;
     }
 
-    else {
-        response->body = strdup("No data received\n");
+    const char *ctype = get_header(request->headers, request->header_count, "Content-Type");
+    if (ctype && strncasecmp(ctype, "application/x-www-form-urlencoded", 33) != 0) {
+        set_response_body(response, 400, "Unsupported Content-Type\n");
+        return;
     }
 
-    if (response->body != NULL) {
-        response->body_length = strlen(response->body);
+    if (submission_count >= MAX_SUBMISSIONS) {
+        set_response_body(response, 507, "Submission storage is full\n");
+        return;
     }
+
+    Submission sub = {0};
+    const char *body = request->body ? request->body : "";
+
+    // eg Grace Hopper to sub.name
+    extract_form_field(body, "name", sub.name, sizeof(sub.name));
+    // eg grace@example.com
+    extract_form_field(body, "email", sub.email, sizeof(sub.email));
+    // eg Hello
+    extract_form_field(body, "message", sub.message, sizeof(sub.message));
+
+    if (sub.name[0] == '\0' || sub.email[0] == '\0' || sub.message[0] == '\0') {
+        set_response_body(response, 400, "Missing required fields\n");
+        return;
+    }
+
+    submissions[submission_count++] = sub;
+    set_status(response, 303); // eg HTTP/1.1 303 See Other
+    
+    // eg print into HttpResponse.headers.name[0] = location
+    // HttpResponse.headers.value[0] = /success
+    add_response_header(response, "Location", "/success");
+    response->body = NULL;
+    response->body_length = 0;
 }
 
 void handle_head(HttpRequest *request, HttpResponse *response)
