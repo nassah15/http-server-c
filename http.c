@@ -721,7 +721,7 @@ static void url_decode(char *dst, const char *src, size_t dst_size) {
                     -----------
                     0010 0110   (Result  = 38) and 38 is '&'
                 */
-                dst[di++] = (char)((hi << 4) | lo); 
+                dst[di++] = (char)((hi << 4) | lo); // eg %40 turns to @
                 si += 2;
             } 
             else {
@@ -763,7 +763,7 @@ static void extract_form_field(const char *body, const char *key, char *out, siz
                 if (raw_val) {
                     memcpy(raw_val, val_start, val_len);
                     raw_val[val_len] = '\0';
-                    // eg Grace Hopper
+                    // eg Grace+Hopper to Grace Hopper
                     url_decode(out, raw_val, out_size);
                     free(raw_val);
                 }

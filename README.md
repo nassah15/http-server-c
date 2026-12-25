@@ -1,235 +1,242 @@
 # HTTP Server in C
 
-A basic HTTP/1.1 server written in C using POSIX sockets.
+A small HTTP/1.1 server built in C with POSIX sockets. The project is an educational implementation of the HTTP request/response cycle: it accepts TCP connections, parses request lines and headers, dispatches requests to route handlers, and constructs HTTP responses without a web framework.
 
-I built this project to understand how a web server works at a lower level, particularly how TCP connections are created and accepted, how HTTP requests are received and parsed, and how HTTP responses are constructed and sent back to a client.
-
-The server listens on port `8080` and handles HTTP requests without using a web framework or HTTP library.
+The server listens on **port `8080`** and serves the pages in `public/`. It also accepts HTML form submissions and keeps them in memory while the process is running.
 
 ## Features
 
-* TCP server using POSIX sockets
-* IPv4 networking
-* Listens on port `8080`
-* Accepts incoming client connections
-* Reads and parses HTTP request lines
-* Handles `GET` requests
-* Basic path routing
-* Constructs HTTP/1.1 responses manually
-* Sends appropriate HTTP status codes
-* Calculates and sends `Content-Length`
-* Closes the connection after each response
-* Logs incoming requests and client IP addresses
-* Handles multiple clients sequentially
-* Uses `SO_REUSEADDR` to allow the server address to be reused
+- IPv4 TCP server built with POSIX sockets (`socket`, `bind`, `listen`, `accept`, `recv`, and `send`).
+- Parses the HTTP method, request path, version, headers, `Content-Length`, and request body.
+- Supports `GET`, `POST`, and `HEAD`.
+- Serves HTML pages and provides simple path-based routing.
+- Handles URL-encoded HTML form submissions.
+- Escapes submitted text before inserting it into HTML.
+- Builds HTTP status lines and headers, calculates `Content-Length`, and sends the response.
+- Handles each client connection sequentially and closes it after the response.
+- Uses a two-second receive timeout for accepted client sockets.
 
-## How it works
-
-The server follows the basic lifecycle of a TCP server:
+## Project structure
 
 ```text
-socket()
-   |
-   v
-bind()
-   |
-   v
-listen()
-   |
-   v
-accept()
-   |
-   v
-read HTTP request
-   |
-   v
-parse request
-   |
-   v
-route request
-   |
-   v
-construct HTTP response
-   |
-   v
-write response
-   |
-   v
-close connection
+http-server-c/
+├── http.c
+├── public/
+│   ├── index.html
+│   ├── about.html
+│   ├── 404.html
+│   ├── success.html
+│   ├── submissions.html
+│   └── no-submissions.html
+└── README.md
 ```
 
-### Creating the server socket
+`http.c` contains the server, request parser, route handlers, response builder, and in-memory submission storage. The `public/` directory contains the HTML templates served or rendered by the handlers.
 
-The server first creates an IPv4 TCP socket using:
+## Requirements
 
-```c
-socket(AF_INET, SOCK_STREAM, 0)
-```
+- A C compiler such as GCC or Clang.
+- A POSIX-compatible environment (for example, Linux or macOS).
+- Port `8080` available for the server to bind.
 
-`AF_INET` specifies IPv4 and `SOCK_STREAM` creates a TCP socket.
+## Build and run
 
-The socket is configured with `SO_REUSEADDR` before being bound to port `8080` on all available network interfaces.
-
-It then calls `listen()` to begin waiting for incoming TCP connections.
-
-### Accepting connections
-
-The server continuously waits for clients using `accept()`.
-
-When a client connects, `accept()` creates a new file descriptor representing that individual client connection while the original server socket continues listening for future connections.
-
-The server also prints the connecting client's IP address.
-
-### Reading HTTP requests
-
-Once a connection has been accepted, the server reads the incoming request into a buffer.
-
-The first HTTP request line is parsed into three components:
-
-```text
-GET / HTTP/1.1
- |  |     |
- |  |     +---- HTTP version
- |  +---------- path
- +------------- method
-```
-
-These values are then passed to the request-routing logic.
-
-## Routing
-
-The server currently supports a single successful route:
-
-```text
-GET /
-```
-
-which returns:
-
-```text
-Hello, world!
-```
-
-Other requests result in an appropriate HTTP status response.
-
-The server currently handles:
-
-* `200 OK`
-* `404 Not Found`
-* `405 Method Not Allowed`
-* `505 HTTP Version Not Supported`
-
-For example:
-
-```text
-GET / HTTP/1.1
-```
-
-returns:
-
-```text
-HTTP/1.1 200 OK
-Content-Type: text/plain
-Content-Length: 14
-Connection: close
-
-Hello, world!
-```
-
-A request for an unknown path returns `404 Not Found`, while unsupported HTTP methods return `405 Method Not Allowed`.
-
-## Building
-
-Compile the server using:
+Run these commands from the project directory (the directory containing `http.c` and `public/`):
 
 ```bash
-gcc http.c -o s
+gcc -Wall -Wextra http.c -o server
+./server
 ```
 
-Then run:
-
-```bash
-./s
-```
-
-The server will start listening on port `8080`:
+When the server starts successfully, it prints:
 
 ```text
 Server listening on port 8080...
 ```
 
-## Testing
+Keep this terminal running. The server uses relative paths such as `public/index.html`, so it should be launched from the project directory.
 
-With the server running, open another terminal and send a request using `curl`:
+Open [http://localhost:8080](http://localhost:8080) in a browser to use the homepage.
+
+To stop the server, press `Ctrl+C`.
+
+## Routes
+
+| Method | Path | Behaviour |
+|---|---|---|
+| `GET` | `/` | Serves the homepage and submission form. |
+| `GET` | `/about` | Serves the about page. |
+| `GET` | `/success` | Shows the most recent submission. If there are no submissions, serves the no-submissions page with a `404` status. |
+| `GET` | `/submissions` | Shows all submissions, newest first. |
+| `POST` | `/submit` | Reads and stores a form submission, then responds with `303 See Other` and `Location: /success`. |
+| `POST` | `/echo` | Returns the received request body as plain text. |
+| `HEAD` | Any supported or unknown path | Runs the corresponding GET handler but sends no response body. |
+
+Unknown `GET` paths return the custom `public/404.html` page with a `404 Not Found` status. Unsupported methods return `405 Method Not Allowed` and an `Allow: GET, POST, HEAD` header. An unknown `POST` path returns `404 Not Found`.
+
+## Submitting the form
+
+The homepage contains a form with three required fields:
+
+- `name`
+- `email`
+- `message`
+
+The browser submits these fields to `POST /submit` using the `application/x-www-form-urlencoded` format. The server URL-decodes the values, checks that all three are present, stores the submission, and redirects the browser to `/success`.
+
+The success page displays the latest submission. Visit `/submissions` to see the stored submissions.
+
+Submissions are held in a fixed in-memory array with a maximum capacity of **100 entries**. They are not written to disk, so they are lost when the server stops.
+
+## Testing with curl
+
+With the server running, try the following commands in another terminal.
+
+**Fetch the homepage:**
 
 ```bash
-curl http://localhost:8080/
+curl -i http://localhost:8080/
 ```
 
-The response should be:
-
-```text
-Hello, world!
-```
-
-An unknown path:
+**Fetch the about page:**
 
 ```bash
-curl http://localhost:8080/test
+curl -i http://localhost:8080/about
 ```
 
-will return:
+**Testing HEAD Requests:**
 
-```text
-404 Page Not Found
+HEAD requests work like GET requests, but return only the response headers without the response body. This is useful for checking a resource's status code and headers without downloading its content.
+
+```bash
+curl -I http://localhost:8080/about
 ```
 
-The raw HTTP interaction can also be inspected using:
+**Submit a form:**
+
+```bash
+curl -i -X POST http://localhost:8080/submit \
+  -H "Content-Type: application/x-www-form-urlencoded" \
+  --data-urlencode "name=Grace Hopper" \
+  --data-urlencode "email=grace@example.com" \
+  --data-urlencode "message=Hello from curl"
+```
+
+The server responds with `303 See Other` and a `Location: /success` header. Follow the redirect with `curl -L` to see the resulting page:
+
+```bash
+curl -i -L -X POST http://localhost:8080/submit \
+  -H "Content-Type: application/x-www-form-urlencoded" \
+  --data-urlencode "name=Grace Hopper" \
+  --data-urlencode "email=grace@example.com" \
+  --data-urlencode "message=Hello from curl"
+```
+
+**List submissions:**
+
+```bash
+curl -i http://localhost:8080/submissions
+```
+
+**Try the echo endpoint:**
+
+```bash
+curl -i -X POST http://localhost:8080/echo \
+  -H "Content-Type: text/plain" \
+  --data "Hello, server"
+```
+
+**Request a page that does not exist:**
+
+```bash
+curl -i http://localhost:8080/does-not-exist
+```
+
+**Inspect the raw request and response headers:**
 
 ```bash
 curl -v http://localhost:8080/
 ```
 
-## What I learned
+## How it works
 
-This project helped me understand several networking and HTTP concepts, including:
+The server follows the usual TCP server lifecycle:
 
-* Creating TCP sockets
-* IPv4 socket addressing
-* Network byte order
-* Binding sockets to ports
-* Listening for incoming connections
-* Accepting client connections
-* Reading and writing through socket file descriptors
-* The relationship between TCP and HTTP
-* The structure of an HTTP request
-* HTTP methods, paths, and protocol versions
-* HTTP status codes
-* HTTP headers
-* Constructing HTTP responses manually
-* Basic request routing
-* Sequential client handling
-* Closing network connections correctly
+```text
+socket()
+   |
+ bind()
+   |
+ listen()
+   |
+ accept()
+   |
+ receive request
+   |
+ parse request line, headers and body
+   |
+ dispatch by method
+   |
+ handle route
+   |
+ build HTTP response
+   |
+ send response
+   |
+ close client connection
+```
 
-Building the server without an HTTP framework made it clearer what happens underneath higher-level web servers and backend frameworks when a client sends an HTTP request.
+At a high level:
 
-## Limitations
+1. **Create the listening socket.** The server creates an IPv4 TCP socket, enables `SO_REUSEADDR`, binds to `INADDR_ANY` on port `8080`, and starts listening.
+2. **Accept a client.** The main loop calls `accept()` and logs the client's IP address and port.
+3. **Read and parse the request.** It reads the request line, extracts the method, path, and HTTP version, then parses the headers. The `Content-Length` header is used to determine how many request-body bytes to receive.
+4. **Dispatch the request.** `dispatch_request()` selects the `GET`, `POST`, or `HEAD` handler. Other methods are handled by the unsupported-method handler.
+5. **Handle the route.** Route handlers read the relevant HTML file, process form data, or generate a response body.
+6. **Build and send the response.** The response builder writes the status line, headers, blank-line separator, and body into one buffer. `send_all()` loops until all response bytes have been sent or an error occurs.
+7. **Clean up.** The server frees request/response allocations and closes the client socket before accepting another connection.
 
-This is an educational HTTP server and is not intended for production use.
+## Form processing and HTML safety
 
-Some notable limitations include:
+For `POST /submit`, the server:
 
-* Clients are handled sequentially rather than concurrently.
-* Only the `GET` method is supported.
-* Only HTTP/1.1 requests are accepted.
-* Routing is very limited.
-* Request parsing only handles the request line.
-* Request headers are not parsed individually.
-* Request bodies are not supported.
-* Responses are limited to plain text.
-* Persistent HTTP connections are not supported.
-* The server always closes the connection after responding.
-* There is no TLS/HTTPS support.
-* There are no production-level security protections or performance optimisations.
+1. Checks the declared content length and rejects values outside the supported range.
+2. Checks the content type when one is provided. The expected format is `application/x-www-form-urlencoded`.
+3. Extracts the `name`, `email`, and `message` fields and URL-decodes their values (`+` becomes a space and percent-encoded bytes are decoded).
+4. Rejects a submission if any required field is empty.
+5. Stores the submission in memory.
+6. Escapes HTML-sensitive characters such as `&`, `<`, `>`, double quotes, and apostrophes before inserting submitted values into the HTML templates.
 
-The goal of the project was to understand TCP sockets and the fundamentals of the HTTP request-response cycle rather than build a production-ready web server.
+The success and submissions pages use placeholders in their HTML templates. The server replaces those placeholders with the latest submission details or generated submission cards.
+
+## Current constraints
+
+This is a learning project, not a production-ready web server. The implementation has several deliberate limitations:
+
+- **Sequential connections:** one client is handled at a time; there is no thread pool or asynchronous I/O.
+- **Fixed port:** the port is currently hard-coded to `8080`.
+- **Limited request parsing:** the initial request read uses a 4096-byte buffer, and the parser supports up to 32 headers.
+- **Request body size:** `POST /submit` rejects declared content lengths above 65,536 bytes. The request fields themselves also have fixed-size buffers.
+- **Form format:** form submissions are designed for URL-encoded data, not `multipart/form-data` or JSON.
+- **In-memory storage:** at most 100 submissions are kept, and all are lost when the process exits.
+- **Basic routing and content types:** routes are hard-coded, and MIME type detection covers HTML and plain text only.
+- **No persistent connections:** each client connection is closed after one response.
+- **No HTTPS/TLS:** traffic is not encrypted.
+- **No production hardening:** there is no authentication, durable storage, comprehensive input validation, or production-grade request parsing.
+
+These constraints keep the implementation focused on learning how TCP sockets, HTTP messages, routing, and response construction fit together.
+
+## Learning goals
+
+Working through this project provides practical experience with:
+
+- TCP sockets and IPv4 addressing.
+- Binding, listening, and accepting client connections.
+- Reading and writing data through socket file descriptors.
+- HTTP request lines, headers, methods, and bodies.
+- Basic route dispatching.
+- HTTP status codes and response headers.
+- URL-encoded form data and percent-decoding.
+- Building HTTP responses manually.
+- Dynamic HTML template replacement and HTML escaping.
+- Managing memory and connection lifecycles in C.
